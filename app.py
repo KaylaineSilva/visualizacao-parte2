@@ -1,20 +1,24 @@
-
-import pandas as pd
 import streamlit as st
+
+from preparo import TIPOS, carregar_eventos, cobertura_diaria, periodo_coleta
 from visualizacoes.painel_altair import construir
 
-from visualizacoes.coodernadas_paralelas import grafico_coordenadas_paralelas
-from visualizacoes.grafico_evolucao import grafico_evolucao
+st.set_page_config(page_title="Acontece no ICMC", layout="wide")
 
-st.set_page_config(
-    page_title="Acontece no ICMC",
-    layout="wide",
-    initial_sidebar_state="collapsed"
-)
+
+@st.cache_data
+def _carregar():
+    df = carregar_eventos()
+    cob = cobertura_diaria(df)
+    areas = df["area"].value_counts().index.tolist()
+    return df, cob, areas
+
+
+df_todos, cob, areas = _carregar()
+ini, fim = periodo_coleta(df_todos)
 
 st.title("Acontece no ICMC: eventos e palestras")
 st.subheader("Exploração interativa dos acontecimentos")
-
 
 st.markdown("""
 O **Acontece no ICMC** é um projeto de visualização de dados
@@ -30,165 +34,49 @@ a programação de diferentes anos.
 Explore os gráficos abaixo utilizando os filtros interativos.
 """)
 
-# Carregar os dados
-df = pd.read_csv("dados/reais/eventos.csv")
+GRANULARIDADES = {
+    "Automático (Ano → Mês → Dia)": "auto",
+    "Ano": "ano",
+    "Mês": "mes",
+    "Dia": "dia",
+}
 
-df["data"] = pd.to_datetime(
-    df["data"],
-    errors="coerce",
-    dayfirst=True
-)
+with st.sidebar:
+    st.markdown("### Consultas dinâmicas")
+    rotulo_gran = st.radio(
+        "Granularidade temporal (Q3)",
+        options=list(GRANULARIDADES.keys()),
+        index=0,
+        help=("No modo automático, a escala de Q3 acompanha a largura do "
+              "recorte em V0: Ano (> 2 anos), Mês (2 meses a 2 anos) e Dia "
+              "(≤ 2 meses)."),
+    )
+    normalizar = st.toggle(
+        "Média por mês coberto", value=True,
+        help=(f"A coleta vai de {ini:%d/%m/%Y} a {fim:%d/%m/%Y}: 2021 e 2026 "
+              "são anos parciais. Ligado, divide as contagens pelo número de "
+              "meses efetivamente cobertos (nos modos Ano e Mês). No modo "
+              "Dia, exibe a contagem diária real."),
+    )
+    st.markdown("**Tipos de acontecimento**")
+    tipos = [t for t, nome in TIPOS.items()
+             if st.checkbox(nome, value=True, key=f"tipo_{t}")]
+    st.caption("Dica: dê duplo clique sobre qualquer gráfico para limpar a "
+               "seleção daquele gráfico.")
 
-df = df.dropna(subset=["data", "area", "tipo"]).copy()
-
-# Evitar contar repetidamente acontecimentos com o mesmo ID
-df = df.drop_duplicates(subset=["id"])
-
-df["ano"] = df["data"].dt.year
-df["mes"] = df["data"].dt.month
-
-areas = sorted(df["area"].unique().tolist())
-
-# Cobertura provisória entre o primeiro e o último e-mail
-datas_email = pd.to_datetime(
-    df["email_data"],
-    errors="coerce",
-    dayfirst=True
-).dropna()
-
-if datas_email.empty:
-    st.error("Não foi possível identificar o período de coleta.")
+df = df_todos[df_todos["tipo"].isin(tipos)]
+if df.empty:
+    st.warning("Selecione pelo menos um tipo de acontecimento na barra lateral.")
     st.stop()
 
-dias = pd.date_range(
-    start=datas_email.min().normalize(),
-    end=datas_email.max().normalize(),
-    freq="D"
+st.altair_chart(
+    construir(df, cob, areas, normalizar,
+              modo_gran=GRANULARIDADES[rotulo_gran]),
+    theme=None,
 )
 
-cob_dias = pd.DataFrame({
-    "ano": dias.year,
-    "mes": dias.month,
-    "cob": 1.0
-})
-
-
-painel = construir(
-    df=df,
-    cob_dias=cob_dias,
-    areas=areas,
-    normalizar=False,
-    modo_gran="auto",
-    modo_v0="brush"
+st.caption(
+    "Em Q4, cada indicador é normalizado separadamente entre 0 e 1 (o hover "
+    "apresenta os valores reais). Os anos de 2021 e 2026 possuem períodos de "
+    "coleta parciais."
 )
-
-st.altair_chart(painel, width="content")
-
-
-# =====================================================
-# NOVAS VISUALIZAÇÕES — SEGUNDA ENTREGA
-# =====================================================
-
-st.divider()
-
-st.header("Análises complementares")
-
-st.markdown("""
-As visualizações a seguir permitem explorar a composição
-dos acontecimentos por tipo e investigar mudanças nas
-áreas temáticas ao longo dos anos.
-""")
-
-# Filtro compartilhado pelas novas visualizações
-anos_disponiveis = sorted(
-    df["ano"].dropna().astype(int).unique().tolist()
-)
-
-anos_selecionados = st.multiselect(
-    "Selecione os anos para analisar:",
-    options=anos_disponiveis,
-    default=anos_disponiveis,
-    key="filtro_novas_visualizacoes"
-)
-
-df_novas = df[
-    df["ano"].isin(anos_selecionados)
-].copy()
-
-if df_novas.empty:
-    st.info("Selecione pelo menos um ano.")
-
-else:
-
-        
-    # Q4 — Coordenadas paralelas
-    st.subheader(
-        "Q4 — Perfil multidimensional das áreas temáticas"
-    )
-
-    st.markdown("""
-    Compare as áreas temáticas considerando quantidade de
-    acontecimentos, composição por tipo, meses ativos e
-    concentração no segundo semestre.
-
-    **Clique nas áreas da legenda para destacá-las.**
-    """)
-
-    anos_q4 = sorted(
-        df_novas["ano"].dropna().astype(int).unique().tolist()
-    )
-
-    if anos_q4:
-        ano_q4 = st.selectbox(
-            "Selecione o ano para comparar os perfis:",
-            options=anos_q4,
-            index=anos_q4.index(2025) if 2025 in anos_q4 else len(anos_q4) - 1,
-            key="ano_coordenadas"
-        )
-
-        df_q4 = df_novas[
-            df_novas["ano"] == ano_q4
-        ].copy()
-
-        fig_q4 = grafico_coordenadas_paralelas(df_q4)
-
-        st.altair_chart(
-            fig_q4,
-            width="stretch"
-        )
-
-        st.caption(
-            "Cada indicador foi normalizado separadamente "
-            "entre 0 e 1. O hover apresenta os valores reais."
-        )
-    else:
-        st.info("Selecione pelo menos um ano.")
-
-
-    # Q5 — Gráfico de áreas empilhadas
-    st.subheader(
-        "Q5 — Evolução da participação das áreas temáticas"
-    )
-
-    st.markdown("""
-    Observe como a participação percentual de cada
-    área temática mudou ao longo dos anos.
-    """)
-
-    if len(anos_selecionados) < 2:
-        st.info(
-            "Selecione pelo menos dois anos para comparar "
-            "a evolução das áreas temáticas."
-        )
-    else:
-        fig_q5 = grafico_evolucao(df_novas)
-
-        st.altair_chart(
-            fig_q5,
-            width="stretch"
-        )
-
-    st.caption(
-        "Os anos de 2021 e 2026 possuem períodos "
-        "de coleta parciais."
-    )
