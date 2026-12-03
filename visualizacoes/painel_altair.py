@@ -3,46 +3,46 @@ Painel interativo principal — Altair / Vega-Lite (coordenação no navegador).
 
 Segue o mantra "Overview first, zoom and filter, then details on demand":
 
-  - V0 (Visão geral): linha do tempo mensal contínua (2021–2026), suportando:
-      * modo_v0="brush"  : seleção de intervalo contínuo por arraste (usado na
-                           Opção A com pílulas de anos e no modo arrastar da Opção B);
-      * modo_v0="clique" : seleção espaçada de meses quaisquer por clique /
-                           Shift + clique (usado no modo clicar da Opção B).
-  - Granularidade adaptativa (Ano -> Mês -> Dia) nas visões linkadas:
-      * > 2 anos       -> Ano
-      * 2 meses–2 anos -> Mês
-      * ≤ 2 meses      -> Dia (marcadores individuais sem label em V0′)
-  - Drill-down cíclico V3 -> V2: ao clicar células em V3 (inclusive em
-    períodos não sequenciais, como 2021 e 2023), V3 mantém o contexto e V2
-    desce um nível de granularidade sobrepondo os períodos selecionados:
-      * V3 em Ano -> V2 em Mês (Jan–Dez), uma curva colorida por ano selecionado;
-      * V3 em Mês -> V2 em Dia do mês (1–31), uma curva por mês selecionado;
-      * V3 em Dia -> V2 filtra apenas os dias selecionados.
+  - V0 (Visão geral): linha do tempo mensal contínua (2021–2026) com brush
+       horizontal contínuo (arraste para selecionar; arraste o retângulo
+       para panear; duplo clique limpa).
+  - Q1 (Barras verticais por área): reordena dinamicamente as áreas e
+       recalcula o limite superior do eixo Y conforme o período selecionado.
+  - Q2 (Linhas mês × ano): cada ano é uma linha sobre Jan–Dez; áreas
+       selecionadas em Q1/Q3/Q4/Q5 recalculam todas as linhas; seleções
+       temporais (V0, Q3 ou Q2) destacam apenas a parcela selecionada e
+       deixam o restante esmaecido (dimmed).
+  - Q3 (Heatmap área × período): granularidade adaptativa
+       (Ano -> Mes/AA -> DD/MM/AAAA); clique filtra área e período.
+  - Q4 (Coordenadas paralelas): perfil multidimensional por área com
+       linking + brushing estilo Q2 (recorte temporal em destaque sobre
+       período completo esmaecido; seleção de área bidirecional).
+  - Q5 (Evolução da participação das áreas): áreas empilhadas por ano com
+       linking + brushing estilo Q2 (recorte temporal em destaque sobre
+       histórico completo esmaecido; seleção de área bidirecional).
+  - V4 (Detalhes sob demanda): lista os acontecimentos do recorte atual
+       ao clicar em células de Q3.
 """
 
 import altair as alt
 import pandas as pd
 
-from preparo import CORES_AREAS, MESES, TIPOS
+from preparo import CORES_ANOS, CORES_AREAS, MESES, TIPOS
+from visualizacoes.coodernadas_paralelas import construir_q4
+from visualizacoes.grafico_evolucao import construir_q5
 
 alt.data_transformers.disable_max_rows()
 
 FUNDO = "#000000"
 CINZA = "#3A3A3A"
-LARG = 850      # largura das visões principais (px)
-LARG_BAR = 260  # largura das barras laterais
-LARG_TOT = LARG + LARG_BAR + 40
+LARG = 940
+LARG_TOT = 1100
 
-# Paleta pastel para séries sobrepostas em V2 (anos ou meses)
-PALETA_SERIES = [
-    "#CDB4DB", "#4BD2D4", "#FFCAD4", "#E9C46A", "#7F9CF5", "#B9DDAA",
-    "#FF9E80", "#B388FF", "#80CBC4", "#FFE5B4", "#F48FB1", "#A9C5F5",
-]
-
-# Campo gravado pelo brush/clique de V0 (x = ym_ini:T).
-BF = "ym_ini"
+# Campo gravado pelo brush contínuo de V0 (x = ym_str:T).
+BF = "ym_str"
 
 MESES_JS = "[" + ",".join(f"'{m}'" for m in MESES) + "]"
+
 
 def _em(param: str, campo: str, valor: str = None) -> str:
     valor = valor or f"datum.{campo}"
@@ -66,9 +66,6 @@ def montar_dados(df: pd.DataFrame, cob_dias: pd.DataFrame,
     d = df["data"]
     ym_ini = d.dt.to_period("M").dt.start_time
     ym_fim = (d.dt.to_period("M") + 1).dt.start_time
-    ym_bar_fim = ym_fim - pd.Timedelta(days=2)
-    yw_ini = d - pd.to_timedelta(d.dt.weekday, unit="D")
-    yw_fim = yw_ini + pd.Timedelta(days=7)
 
     ev = pd.DataFrame({
         "k": "ev",
@@ -76,12 +73,9 @@ def montar_dados(df: pd.DataFrame, cob_dias: pd.DataFrame,
         "ts": _ms(d),
         "ym_ini": _ms(ym_ini),
         "ym_fim": _ms(ym_fim),
-        "ym_bar_fim": _ms(ym_bar_fim),
-        "yw_ini": _ms(yw_ini),
-        "yw_fim": _ms(yw_fim),
+        "ym_str": ym_ini.dt.strftime("%Y-%m-%d"),
         "ano": df["ano"].astype("int64"),
         "mes": df["mes"].astype("int64"),
-        "dia": d.dt.day.astype("int64"),
         "area": df["area"],
         "tipo": df["tipo"].map(TIPOS).fillna(df["tipo"]),
         "titulo": df["titulo"],
@@ -97,7 +91,7 @@ def montar_dados(df: pd.DataFrame, cob_dias: pd.DataFrame,
     cob_fim = (cob_ini.dt.to_period("M") + 1).dt.start_time
     cob_ym["ym_ini"] = _ms(cob_ini)
     cob_ym["ym_fim"] = _ms(cob_fim)
-    cob_ym["ym_bar_fim"] = _ms(cob_fim - pd.Timedelta(days=2))
+    cob_ym["ym_str"] = cob_ini.dt.strftime("%Y-%m-%d")
     cob_ym["ts"] = cob_ym["ym_ini"]
 
     cob_rows = []
@@ -107,14 +101,13 @@ def montar_dados(df: pd.DataFrame, cob_dias: pd.DataFrame,
         c["cob_ref"] = c["cob"] if i == 0 else 0.0
         cob_rows.append(c)
     cob = pd.concat(cob_rows, ignore_index=True).assign(
-        k="cob", idx=None, yw_ini=None, yw_fim=None, dia=None,
-        tipo=None, titulo=None, n=0,
+        k="cob", idx=None, tipo=None, titulo=None, n=0,
     )
 
     grid = pd.DataFrame({"area": areas}).assign(
         k="grid", idx=None, ts=None, ym_ini=None, ym_fim=None,
-        ym_bar_fim=None, yw_ini=None, yw_fim=None, ano=None, mes=None,
-        dia=None, tipo=None, titulo=None, n=0, cob=0.0, cob_ref=0.0,
+        ym_str=None, ano=None, mes=None, tipo=None, titulo=None,
+        n=0, cob=0.0, cob_ref=0.0,
     )
     return pd.concat([ev, cob, grid], ignore_index=True)
 
@@ -127,459 +120,478 @@ def _escala_areas(areas):
                      range=[CORES_AREAS.get(a, "#999") for a in areas])
 
 
-def _eixo_tempo_adaptativo():
-    """Formatação multi-escala UTC sem repetição:
-    - Jan 1         -> ano ('2024')
-    - Dia 1 do mês  -> mês/ano ('Apr 2024')
-    - Outros dias   -> dia/mês ('26/04')
-    - Sub-dia (≠0h) -> oculto ('') para nunca repetir dias no eixo
-    """
+def _eixo_meses():
+    return alt.Axis(labelExpr=f"{MESES_JS}[datum.value - 1]", labelAngle=0,
+                    title=None, labelColor="#DDD")
+
+
+def _eixo_tempo_v0():
+    """Rótulos mensais em português (ex.: Abr/21, Out/21) no eixo X de V0."""
     return alt.Axis(
-        title=None,
-        labelColor="#CCC",
+        title="Período (mês/ano)",
+        labelColor="#DDD",
+        labelAngle=-25,
+        labelOverlap="greedy",
+        tickCount=14,
         labelExpr=(
-            "utchours(datum.value) != 0 ? '' : "
-            "(utcdate(datum.value) != 1 ? utcFormat(datum.value, '%d/%m') : "
-            "(utcmonth(datum.value) != 0 ? utcFormat(datum.value, '%b %Y') : "
-            "utcFormat(datum.value, '%Y')))"
+            f"{MESES_JS}[utcmonth(datum.value)] + '/' + "
+            "substring('' + utcyear(datum.value), 2)"
         ),
     )
 
 
-def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
-              normalizar: bool, modo_gran: str = "auto",
-              modo_v0: str = "brush",
-              anos_ativos: list[int] | None = None) -> alt.TopLevelMixin:
+def construir(
+    df: pd.DataFrame,
+    cob_dias: pd.DataFrame,
+    areas: list,
+    normalizar: bool,
+    modo_gran: str = "auto",
+    ordem_q1_dinamica: bool = True,
+    ordem_eixos_q4: list[str] | None = None,
+    escala_q4: str = "minmax",
+    metrica_q5: str = "participacao",
+    layout_q5: str = "empilhado",
+    area_base_q5: str | None = None,
+) -> alt.TopLevelMixin:
     dados = montar_dados(df, cob_dias, areas)
 
-    # Parâmetros (seleções) criados por chamada para evitar colisão entre modos
+    # Parâmetros (seleções) compartilhados entre todas as visões
     brush = alt.selection_interval(name="brush", encodings=["x"])
-    clique_v0 = alt.selection_point(name="clique_v0", fields=[BF])
     clique_area = alt.selection_point(name="clique_area", fields=["area"])
     clique_cel = alt.selection_point(name="clique_cel",
                                      fields=["area", "x_lbl"])
     clique_linha = alt.selection_point(name="clique_linha",
-                                       fields=["serie", "x_v2"])
+                                       fields=["ym_str"])
+    clique_q4 = alt.selection_point(name="clique_q4", fields=["area"])
+    clique_q5 = alt.selection_point(name="clique_q5", fields=["area"])
 
     hover_cel = alt.selection_point(name="hover_cel", fields=["area", "x_lbl"],
                                     on="pointerover", clear="pointerout")
     hover_area = alt.selection_point(name="hover_area", fields=["area"],
                                      on="pointerover", clear="pointerout")
-    hover_x = alt.selection_point(name="hover_x", fields=["x_v2"],
-                                  on="pointerover", clear="pointerout")
+    hover_q2 = alt.selection_point(name="hover_q2", fields=["mes"],
+                                   on="pointerover", clear="pointerout")
+    hover_q4 = alt.selection_point(name="hover_q4", fields=["area"],
+                                   on="pointerover", clear="pointerout")
+    hover_q5 = alt.selection_point(name="hover_q5", fields=["area"],
+                                   on="pointerover", clear="pointerout")
 
-    # Filtro opcional de anos vindos das pílulas (Opção A)
-    todos_anos = sorted(int(a) for a in df["ano"].unique())
-    if anos_ativos is not None and set(anos_ativos) != set(todos_anos):
-        anos_js = "[" + ",".join(str(int(a)) for a in anos_ativos) + "]"
-        FILT_ANOS_PIL = f"(indexof({anos_js}, datum.ano) >= 0)"
-        span_base = max(len(anos_ativos) * 365, 365)
-    else:
-        FILT_ANOS_PIL = "true"
-        span_base = 2015
-
-    # Filtro temporal de V0 (brush contínuo OU clique espaçado em meses)
-    if modo_v0 == "clique":
-        P_V0_EV = _em("clique_v0", BF)
-        P_V0_COB = _em("clique_v0", BF)
-        SPAN = (f"(isValid(clique_v0.{BF}) ? "
-                f"length(clique_v0.{BF}) * 30 : {span_base})")
-    else:
-        P_V0_EV = (f"(!isValid(brush.{BF}) || "
-                   f"(datum.ts >= time(brush.{BF}[0]) && "
-                   f"datum.ts <= time(brush.{BF}[1])))")
-        P_V0_COB = (f"(!isValid(brush.{BF}) || "
-                    f"(datum.ym_fim > time(brush.{BF}[0]) && "
-                    f"datum.ym_ini < time(brush.{BF}[1])))")
-        SPAN = (f"(isValid(brush.{BF}) ? "
-                f"(time(brush.{BF}[1]) - time(brush.{BF}[0])) / 864e5 "
-                f": {span_base})")
-
-    P_EV = f"({FILT_ANOS_PIL} && {P_V0_EV})"
-    P_COB = f"({FILT_ANOS_PIL} && {P_V0_COB})"
+    # Filtro temporal do brush contínuo de V0
+    P_EV = (f"(!isValid(brush.{BF}) || "
+            f"(datum.ts >= time(brush.{BF}[0]) && "
+            f"datum.ts <= time(brush.{BF}[1])))")
+    P_COB = (f"(!isValid(brush.{BF}) || "
+             f"(datum.ym_fim > time(brush.{BF}[0]) && "
+             f"datum.ym_ini < time(brush.{BF}[1])))")
     P = f"(datum.k == 'cob' ? {P_COB} : {P_EV})"
+    SPAN_BRUSH = (f"(isValid(brush.{BF}) ? "
+                  f"(time(brush.{BF}[1]) - time(brush.{BF}[0])) / 864e5 : 2015)")
+    SPAN_Q2 = (
+        "(isValid(clique_linha.ym_str) ? "
+        "(length(clique_linha.ym_str) <= 1 ? 30 : "
+        "length(clique_linha.ym_str) * 35) : 2015)"
+    )
+    SPAN = f"min({SPAN_BRUSH}, {SPAN_Q2})"
 
-    # Granularidade base (V0′ e V3)
+    # Granularidade adaptativa (Q3): responde ao brush de V0 e aos pontos de Q2
+    # (1 mês em Q2 -> dia; 2 a 20 meses -> mês/ano; >20 meses -> ano)
     if modo_gran in ("ano", "mes", "dia"):
-        gran_v3 = f"'{modo_gran}'"
+        gran = f"'{modo_gran}'"
     else:
-        gran_v3 = f"({SPAN} > 730 ? 'ano' : ({SPAN} > 65 ? 'mes' : 'dia'))"
-
-    # Drill-down cíclico V3 -> V2:
-    # Quando há células clicadas em V3, V2 desce um nível de granularidade:
-    #   V3 em 'ano' -> V2 em 'mes' (Jan..Dez, 1 linha por ano selecionado)
-    #   V3 em 'mes' -> V2 em 'dia_mes' (1..31, 1 linha por mês selecionado)
-    #   V3 em 'dia' -> V2 em 'dia' (dd/mm, filtra apenas os dias clicados)
-    CEL_ATIVO = _ativo("clique_cel", "x_lbl")
-    gran_v2 = (f"(!{CEL_ATIVO} ? {gran_v3} : "
-               f"({gran_v3} == 'ano' ? 'mes' : "
-               f"({gran_v3} == 'mes' ? 'dia_mes' : 'dia')))")
+        gran = f"({SPAN} > 730 ? 'ano' : ({SPAN} > 65 ? 'mes' : 'dia'))"
 
     A = _em("clique_area", "area")
     C_AREA = _em("clique_cel", "area")
     C_X = _em("clique_cel", "x_lbl")
     C = f"({C_AREA} && {C_X})"
-    L_SERIE = _em("clique_linha", "serie")
-    L_X = _em("clique_linha", "x_v2")
-    L = f"({L_SERIE} && {L_X})"
+    L = _em("clique_linha", "ym_str")
+    Q4_AREA = _em("clique_q4", "area")
+    Q5_AREA = _em("clique_q5", "area")
 
-    FILT_AREA = f"({A} && {C_AREA})"
-    # Quando V3 acionou drill-down em V2, V3 não se filtra por clique_linha
-    # para não criar conflito entre eixos de granularidades diferentes.
-    FILT_L_EM_V3 = f"({CEL_ATIVO} || {L_X})"
+    FILT_AREA = f"({A} && {C_AREA} && {Q4_AREA} && {Q5_AREA})"
+    AREA_ATIVA = (
+        f"({_ativo('clique_area', 'area')} || "
+        f"{_ativo('clique_cel', 'area')} || "
+        f"{_ativo('clique_q4', 'area')} || "
+        f"{_ativo('clique_q5', 'area')})"
+    )
+    FORA_AREA = f"({AREA_ATIVA} && !{FILT_AREA})"
 
-    # Expressões derivadas (V3 usa x_lbl/x_ord; V2 usa x_v2/x_ord_v2/serie)
+    # Rótulos temporais com ano nas granularidades menores (Jun/25, 14/05/2021)
+    MES_ANO = f"({MESES_JS}[datum.mes - 1] + '/' + substring('' + datum.ano, 2))"
+    DIA_ANO = "utcFormat(toDate(datum.ts), '%d/%m/%Y')"
     calc_eixo = dict(
-        x_lbl=(f"({gran_v3} == 'ano' ? '' + datum.ano : "
-               f"({gran_v3} == 'mes' ? {MESES_JS}[datum.mes - 1] : "
-               "utcFormat(toDate(datum.ts), '%d/%m')))"),
-        x_ord=(f"({gran_v3} == 'ano' ? datum.ano : "
-               f"({gran_v3} == 'mes' ? datum.mes : datum.ts))"),
-        x_v2=(f"({gran_v2} == 'ano' ? '' + datum.ano : "
-              f"({gran_v2} == 'mes' ? {MESES_JS}[datum.mes - 1] : "
-              f"({gran_v2} == 'dia_mes' ? '' + datum.dia : "
-              "utcFormat(toDate(datum.ts), '%d/%m'))))"),
-        x_ord_v2=(f"({gran_v2} == 'ano' ? datum.ano : "
-                  f"({gran_v2} == 'mes' ? datum.mes : "
-                  f"({gran_v2} == 'dia_mes' ? datum.dia : datum.ts)))"),
-        serie=(f"({gran_v2} == 'mes' ? '' + datum.ano : "
-               f"({gran_v2} == 'dia_mes' ? {MESES_JS}[datum.mes - 1] : "
-               "'Total'))"),
+        x_lbl=(f"({gran} == 'ano' ? '' + datum.ano : "
+               f"({gran} == 'mes' ? {MES_ANO} : {DIA_ANO}))"),
+        x_ord=(f"({gran} == 'ano' ? datum.ano : "
+               f"({gran} == 'mes' ? datum.ym_ini : datum.ts))"),
     )
 
     base = alt.Chart(dados).transform_calculate(**calc_eixo)
     eventos = base.transform_filter("datum.k == 'ev'")
 
     esc_area = _escala_areas(areas)
-    esc_serie = alt.Scale(range=PALETA_SERIES)
+    anos = sorted(int(a) for a in df["ano"].unique())
+    esc_ano = alt.Scale(domain=anos,
+                        range=[CORES_ANOS.get(a, "#AAA") for a in anos])
     unidade = "média/mês coberto" if normalizar else "acontecimentos"
-    fmt = ".1f" if normalizar else ".0f"
+    fmt_val = ".1f" if normalizar else ".0f"
 
     if normalizar:
-        expr_val_v3 = (
-            f"({gran_v3} == 'dia' ? datum.n : "
+        expr_val_q3 = (
+            f"({gran} == 'dia' ? datum.n : "
             "(datum.cob > 0 ? datum.n / datum.cob : 0))"
         )
-        expr_val_v2 = (
-            f"(({gran_v2} == 'dia' || {gran_v2} == 'dia_mes') ? datum.n : "
-            "(datum.cob > 0 ? datum.n / datum.cob : null))"
-        )
-        expr_val_area = "datum.cob > 0 ? datum.n / datum.cob : 0"
+        expr_val_q2 = "datum.cob > 0 ? datum.n / datum.cob : null"
     else:
-        expr_val_v3 = "datum.n"
-        expr_val_v2 = (
-            f"(({gran_v2} == 'dia' || {gran_v2} == 'dia_mes' || "
-            "datum.cob > 0) ? datum.n : null)"
-        )
-        expr_val_area = "datum.n"
+        expr_val_q3 = "datum.n"
+        expr_val_q2 = "datum.cob > 0 ? datum.n : null"
 
     # ==================================================================
-    # V0 — Visão geral temporal (eixo fixo; modo brush ou clique espaçado)
+    # V0 — Visão geral temporal (brush contínuo sobre eixo fixo)
     # ==================================================================
-    t_min = int(dados.loc[dados["k"] == "ev", "ym_ini"].min())
-    t_max = int(dados.loc[dados["k"] == "ev", "ym_fim"].max())
-    x_v0 = alt.X("ym_ini:T", scale=alt.Scale(domain=[t_min, t_max]),
-                 axis=_eixo_tempo_adaptativo())
+    d_min = (df["data"].min().to_period("M").start_time
+             - pd.Timedelta(days=15)).strftime("%Y-%m-%d")
+    d_max = ((df["data"].max().to_period("M") + 1).start_time
+             + pd.Timedelta(days=15)).strftime("%Y-%m-%d")
+    x_v0 = alt.X("ym_str:T", scale=alt.Scale(domain=[d_min, d_max]),
+                 axis=_eixo_tempo_v0())
 
-    v0_fundo_base = alt.Chart(dados).transform_filter(
+    v0_fundo = alt.Chart(dados).transform_filter(
         "datum.k == 'ev'"
     ).transform_aggregate(
-        n="count()", groupby=["ym_ini", "ym_bar_fim"]
-    ).mark_bar(color=CINZA, clip=True).encode(
-        x=x_v0, x2="ym_bar_fim:T",
+        n="count()", groupby=["ym_str"]
+    ).mark_bar(color=CINZA, size=11, clip=True).encode(
+        x=x_v0,
         y=alt.Y("n:Q", title="Acontec./mês"),
-        tooltip=[alt.Tooltip("ym_ini:T", title="Mês", format="%b %Y"),
+        tooltip=[alt.Tooltip("ym_str:T", title="Mês", format="%b/%y"),
                  alt.Tooltip("n:Q", title="Total no mês")],
-    )
+    ).add_params(brush)
 
-    v0_frente_base = eventos.transform_filter(
-        f"{FILT_ANOS_PIL} && {FILT_AREA} && {C_X} && {L}"
+    v0_frente = eventos.transform_filter(
+        f"{FILT_AREA} && {C_X} && {L}"
     ).transform_aggregate(
-        n="count()", groupby=["ym_ini", "ym_bar_fim", "area"]
-    ).mark_bar(clip=True).encode(
-        x=x_v0, x2="ym_bar_fim:T", y="n:Q",
+        n="count()", groupby=["ym_str", "area"]
+    ).mark_bar(size=11, clip=True).encode(
+        x=x_v0,
+        y=alt.Y("n:Q", stack="zero"),
         color=alt.Color("area:N", scale=esc_area, legend=None),
-        tooltip=[alt.Tooltip("ym_ini:T", title="Mês", format="%b %Y"),
+        tooltip=[alt.Tooltip("ym_str:T", title="Mês", format="%b/%y"),
                  alt.Tooltip("area:N", title="Área"),
                  alt.Tooltip("n:Q", title="Selecionados")],
     )
 
-    if modo_v0 == "clique":
-        v0_fora = f"{_ativo('clique_v0', BF)} && !{P_V0_EV}"
-        v0_fundo = v0_fundo_base.encode(
-            opacity=alt.condition(v0_fora, alt.value(0.25), alt.value(1))
-        )
-        v0_frente = v0_frente_base.encode(
-            opacity=alt.condition(v0_fora, alt.value(0.18), alt.value(1))
-        ).add_params(clique_v0)
-        sub_v0 = ("Modo clique espaçado: clique em qualquer mês (Shift + "
-                  "clique acumula meses não sequenciais · duplo clique limpa)")
-    else:
-        v0_fundo = v0_fundo_base.add_params(brush)
-        v0_frente = v0_frente_base
-        sub_v0 = ("Arraste para selecionar um período contínuo (arraste a "
-                  "seleção para panear · duplo clique limpa)")
-
     overview = alt.layer(v0_fundo, v0_frente).properties(
-        width=LARG_TOT, height=190,
-        title=alt.Title("V0 · Visão geral temporal", subtitle=sub_v0,
-                        subtitleColor="#AAA"))
-
-    # ==================================================================
-    # V0′ — Foco por área (zoom semântico SEM labels sobrepostos)
-    # ==================================================================
-    foco_base = eventos.transform_filter(
-        f"{P_EV} && {FILT_AREA} && {C_X} && {L}"
-    )
-    x_foco_scale = (alt.Scale(domain={"param": "brush", "encoding": "x"})
-                    if modo_v0 == "brush" else alt.Scale())
-    x_foco_eixo = _eixo_tempo_adaptativo()
-    y_area = alt.Y("area:N", sort=areas, title=None,
-                   scale=alt.Scale(domain=areas),
-                   axis=alt.Axis(labelLimit=260))
-
-    f_mensal = foco_base.transform_filter(
-        f"{gran_v3} == 'ano'"
-    ).transform_aggregate(
-        n="count()", groupby=["area", "ym_ini", "ym_fim"]
-    ).mark_rect(clip=True, cornerRadius=2, height=24).encode(
-        x=alt.X("ym_ini:T", scale=x_foco_scale, axis=x_foco_eixo),
-        x2="ym_fim:T", y=y_area,
-        color=alt.Color("area:N", scale=esc_area, legend=None),
-        opacity=alt.Opacity("n:Q", legend=None,
-                            scale=alt.Scale(range=[0.2, 1])),
-        tooltip=[alt.Tooltip("area:N", title="Área"),
-                 alt.Tooltip("ym_ini:T", title="Mês", format="%b %Y"),
-                 alt.Tooltip("n:Q", title="Acontecimentos")])
-
-    f_semanal = foco_base.transform_filter(
-        f"{gran_v3} == 'mes'"
-    ).transform_aggregate(
-        n="count()", groupby=["area", "yw_ini", "yw_fim"]
-    ).mark_rect(clip=True, cornerRadius=2, height=24).encode(
-        x=alt.X("yw_ini:T", scale=x_foco_scale, axis=x_foco_eixo),
-        x2="yw_fim:T", y=y_area,
-        color=alt.Color("area:N", scale=esc_area, legend=None),
-        opacity=alt.Opacity("n:Q", legend=None,
-                            scale=alt.Scale(range=[0.2, 1])),
-        tooltip=[alt.Tooltip("area:N", title="Área"),
-                 alt.Tooltip("yw_ini:T", title="Semana de",
-                             format="%d/%m/%Y"),
-                 alt.Tooltip("n:Q", title="Acontecimentos")])
-
-    f_glifos = foco_base.transform_filter(
-        f"{gran_v3} == 'dia'"
-    ).mark_point(
-        filled=True, size=95, clip=True, stroke="#000", strokeWidth=0.6
-    ).encode(
-        x=alt.X("ts:T", scale=x_foco_scale, axis=x_foco_eixo),
-        y=y_area,
-        yOffset=alt.YOffset("tipo:N", scale=alt.Scale(
-            domain=list(TIPOS.values()))),
-        shape=alt.Shape("tipo:N", title="Tipo", scale=alt.Scale(
-            domain=list(TIPOS.values()),
-            range=["circle", "square", "diamond"])),
-        color=alt.Color("area:N", scale=esc_area, legend=None),
-        opacity=alt.value(1),
-        tooltip=[alt.Tooltip("titulo:N", title="Título"),
-                 alt.Tooltip("ts:T", title="Data", format="%d/%m/%Y"),
-                 alt.Tooltip("tipo:N", title="Tipo"),
-                 alt.Tooltip("area:N", title="Área")])
-
-    foco = alt.layer(f_mensal, f_semanal, f_glifos).resolve_scale(
-        opacity="independent"
-    ).properties(
-        width=LARG_TOT - 270, height=300,
+        width=LARG_TOT, height=130,
         title=alt.Title(
-            "V0′ · Foco por área (zoom semântico)",
-            subtitle="> 2 anos: blocos mensais · 2 meses–2 anos: blocos "
-                     "semanais · ≤ 2 meses: marcadores por evento (título no hover)",
-            subtitleColor="#AAA"))
-
-    # Faixa indicadora dinâmica (mostra granularidade e drill-down V3 -> V2)
-    indicador = alt.Chart(pd.DataFrame({"_i": [0]})).transform_calculate(
-        msg=(
-            f"({CEL_ATIVO} && {gran_v3} == 'ano' ? "
-            "'Drill-down cíclico (V3 → V2): comparando os anos selecionados "
-            "mês a mês (Jan–Dez) · duplo clique em V3 limpa' : "
-            f"({CEL_ATIVO} && {gran_v3} == 'mes' ? "
-            "'Drill-down cíclico (V3 → V2): comparando os meses selecionados "
-            "dia a dia (1–31) · duplo clique em V3 limpa' : "
-            f"({gran_v3} == 'ano' ? 'Granularidade ativa: ANO — selecione um "
-            "período menor em V0 ou clique células em V3 para detalhar por MÊS' : "
-            f"({gran_v3} == 'mes' ? 'Granularidade ativa: MÊS — reduza o "
-            "período em V0 ou clique meses em V3 para detalhar por DIA' : "
-            "'Granularidade ativa: DIA — exibindo eventos dia a dia no "
-            "período selecionado'))))"
-        )
-    ).mark_text(align="left", fontSize=12, fontWeight="bold",
-                color="#CDB4DB").encode(
-        x=alt.value(0), y=alt.value(8), text="msg:N"
-    ).properties(width=LARG_TOT, height=18)
+            text="V0 — Visão geral temporal",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Arraste para selecionar um período contínuo (arraste a "
+                     "seleção para panear · duplo clique limpa)",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
-    # V2 — Evolução temporal com drill-down cíclico a partir de V3
+    # Q1 — Barras verticais de acontecimentos por área (reordena + reescala)
     # ==================================================================
-    x_ord_v2_sort = alt.EncodingSortField(field="x_ord_v2", op="min",
-                                          order="ascending")
-    x_v2 = alt.X("x_v2:O", sort=x_ord_v2_sort, title=None,
-                 axis=alt.Axis(labelAngle=0, labelOverlap="greedy",
-                               labelColor="#DDD"))
-    serie_apagada = f"{_ativo('clique_linha', 'serie')} && !{L_SERIE}"
+    bar_realce = (
+        "(isValid(hover_cel.area) && datum.area == hover_cel.area[0]) || "
+        "(isValid(hover_q4.area) && datum.area == hover_q4.area[0]) || "
+        "(isValid(hover_q5.area) && datum.area == hover_q5.area[0])"
+    )
+    x_q1 = alt.X(
+        "area:N",
+        sort=(
+            alt.EncodingSortField(field="n", op="max", order="descending")
+            if ordem_q1_dinamica
+            else areas
+        ),
+        title="Área temática",
+        axis=alt.Axis(labelAngle=-25, labelLimit=180),
+    )
 
-    linhas = alt.Chart().mark_line(strokeWidth=2).encode(
-        x=x_v2, y=alt.Y("valor:Q", title=unidade),
-        color=alt.Color("serie:N", scale=esc_serie, title="Série",
-                        legend=alt.Legend(orient="top", direction="horizontal")),
-        opacity=alt.condition(serie_apagada, alt.value(0.2), alt.value(1)))
-    pontos = alt.Chart().mark_circle().encode(
-        x=x_v2, y="valor:Q",
-        color=alt.Color("serie:N", scale=esc_serie, legend=None),
-        size=alt.condition(clique_linha, alt.value(160), alt.value(45),
-                           empty=False),
-        opacity=alt.condition(serie_apagada, alt.value(0.2), alt.value(1)),
-        tooltip=[alt.Tooltip("serie:N", title="Série"),
-                 alt.Tooltip("x_v2:O", title="Período"),
-                 alt.Tooltip("valor:Q", title="Valor", format=".1f"),
-                 alt.Tooltip("n:Q", title="Acontecimentos")],
-    ).add_params(clique_linha, hover_x)
-    regua = alt.Chart().transform_filter(
-        f"!{CEL_ATIVO} && isValid(hover_cel.x_lbl) && "
-        "datum.x_v2 == hover_cel.x_lbl[0]"
-    ).mark_rule(color="#CDB4DB", strokeDash=[4, 3], strokeWidth=2).encode(
-        x=x_v2)
+    q1_barras = alt.Chart(name="q1_barras").mark_bar(
+        width=56, cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
+        cursor="pointer",
+    ).encode(
+        x=x_q1,
+        y=alt.Y("n:Q", title="Acontecimentos"),
+        color=alt.Color("area:N", scale=esc_area, legend=None),
+        opacity=alt.condition(FORA_AREA, alt.value(0.25), alt.value(1)),
+        stroke=alt.condition(bar_realce, alt.value("#FFFFFF"),
+                             alt.value(None)),
+        strokeWidth=alt.condition(bar_realce, alt.value(2.5), alt.value(0)),
+        tooltip=[alt.Tooltip("area:N", title="Área"),
+                 alt.Tooltip("n:Q", title="Acontecimentos no período")],
+    ).add_params(clique_area, hover_area)
 
-    v2 = alt.layer(linhas, regua, pontos, data=dados).transform_calculate(
+    q1_rotulos = alt.Chart().mark_text(
+        align="center", dy=-6, baseline="bottom", color="#FFF", fontSize=11
+    ).encode(x=x_q1, y="n:Q", text=alt.Text("n:Q", format=".0f"))
+
+    q1 = alt.layer(q1_barras, q1_rotulos, data=dados).transform_calculate(
         **calc_eixo
     ).transform_filter(
-        f"datum.k != 'grid' && {P} && {C_X} && "
-        f"(datum.k == 'ev' ? {FILT_AREA} : "
-        f"({gran_v2} == 'ano' || {gran_v2} == 'mes'))"
+        f"datum.k == 'grid' || (datum.k == 'ev' && {P_EV} && {C_X} && {L})"
     ).transform_aggregate(
-        n="sum(n)", cob="sum(cob_ref)", x_ord_v2="min(x_ord_v2)",
-        groupby=["serie", "x_v2"]
-    ).transform_calculate(valor=expr_val_v2).properties(
-        width=LARG, height=320,
-        title="V2 · Evolução temporal (acompanha V0 e aprofunda ao clicar em V3)")
+        n="sum(n)", groupby=["area"]
+    ).properties(
+        width=LARG_TOT, height=260,
+        title=alt.Title(
+            text="Q1 — Acontecimentos por área",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle=(
+                "Clique numa barra para filtrar · reordena e reescala "
+                "conforme o período selecionado"
+                if ordem_q1_dinamica
+                else "Clique numa barra para filtrar · ordem definida na barra "
+                     "lateral · reescala conforme o período selecionado"
+            ),
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
-    # V3 — Heatmap Área × Tempo (mantém contexto durante drill-down em V2)
+    # Q2 — Linhas de acontecimentos por mês (cada ano = 1 linha) + brushing
     # ==================================================================
-    x_ord_v3_sort = alt.EncodingSortField(field="x_ord", op="min",
-                                          order="ascending")
-    fora_v3 = (f"({_ativo('clique_area', 'area')} && !{A}) || "
-               f"({_ativo('clique_cel', 'area')} && !{C}) || "
-               f"(!{CEL_ATIVO} && {_ativo('clique_linha', 'x_v2')} && "
-               "!(indexof(clique_linha.x_v2, datum.x_lbl) >= 0))")
-    realce_v3 = (
-        "(isValid(hover_area.area) && datum.area == hover_area.area[0]) || "
-        f"(!{CEL_ATIVO} && isValid(hover_x.x_v2) && "
-        "datum.x_lbl == hover_x.x_v2[0])"
+    # - Todas as linhas são recalculadas considerando apenas as áreas
+    #   selecionadas em Q1, Q3, Q4 e Q5.
+    # - Quando há seleção temporal (V0, Q3 ou Q2), o trecho fora do recorte
+    #   fica esmaecido (dimmed) e apenas a parcela selecionada permanece em
+    #   destaque com marcadores.
+    TEMPO_ATIVO = (f"(isValid(brush.{BF}) || {_ativo('clique_cel', 'x_lbl')} "
+                   f"|| {_ativo('clique_linha', 'ym_str')})")
+    x_mes = alt.X("mes:O", scale=alt.Scale(domain=list(range(1, 13))),
+                  axis=_eixo_meses())
+
+    q2_fundo_linhas = alt.Chart().mark_line(strokeWidth=1.8).encode(
+        x=x_mes, y=alt.Y("valor:Q", title=unidade),
+        color=alt.Color("ano:N", scale=esc_ano, title="Ano",
+                        legend=alt.Legend(orient="top", direction="horizontal")),
+        opacity=alt.condition(TEMPO_ATIVO, alt.value(0.18), alt.value(0.95)),
     )
-    x_v3 = alt.X("x_lbl:O", sort=x_ord_v3_sort, title=None,
-                 axis=alt.Axis(labelAngle=0, labelOverlap="greedy",
-                               labelColor="#DDD"))
-    y_v3 = alt.Y("area:N", sort=areas, title=None,
+    q2_fundo_pts = alt.Chart().mark_circle(size=35).encode(
+        x=x_mes, y="valor:Q",
+        color=alt.Color("ano:N", scale=esc_ano, legend=None),
+        opacity=alt.condition(TEMPO_ATIVO, alt.value(0.15), alt.value(0.85)),
+    )
+    q2_fundo = alt.layer(
+        q2_fundo_linhas, q2_fundo_pts, data=dados
+    ).transform_filter(
+        f"datum.k != 'grid' && (datum.k == 'cob' || {FILT_AREA})"
+    ).transform_aggregate(
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
+    ).transform_calculate(valor=expr_val_q2)
+
+    q2_frente_linhas = alt.Chart().mark_line(strokeWidth=2.8).encode(
+        x=x_mes, y=alt.Y("valor:Q", title=unidade),
+        color=alt.Color("ano:N", scale=esc_ano, legend=None),
+        opacity=alt.value(1),
+    )
+    q2_frente_pts = alt.Chart().mark_circle().encode(
+        x=x_mes, y="valor:Q",
+        color=alt.Color("ano:N", scale=esc_ano, legend=None),
+        size=alt.condition(clique_linha, alt.value(150), alt.value(55),
+                           empty=False),
+        opacity=alt.value(1),
+    )
+    q2_frente = alt.layer(
+        q2_frente_linhas, q2_frente_pts, data=dados
+    ).transform_calculate(**calc_eixo).transform_filter(
+        f"datum.k != 'grid' && {P} && {C_X} && {L} && "
+        f"(datum.k == 'cob' || {FILT_AREA})"
+    ).transform_aggregate(
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
+    ).transform_calculate(valor=expr_val_q2)
+
+    # Camada interativa sobre todos os pontos de Q2 para permitir clique e
+    # Shift+clique em múltiplos meses mesmo com pontos esmaecidos ao fundo.
+    q2_hit_pts = alt.Chart(dados).transform_filter(
+        f"datum.k != 'grid' && (datum.k == 'cob' || {FILT_AREA})"
+    ).transform_aggregate(
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
+    ).transform_calculate(valor=expr_val_q2).mark_circle(
+        size=180, opacity=0.001, cursor="pointer"
+    ).encode(
+        x=x_mes, y="valor:Q",
+        tooltip=[alt.Tooltip("ano:N", title="Ano"),
+                 alt.Tooltip("mes:O", title="Mês"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
+                 alt.Tooltip("n:Q", title="Acontecimentos (áreas selecionadas)")],
+    ).add_params(clique_linha, hover_q2)
+
+    q2 = alt.layer(q2_fundo, q2_frente, q2_hit_pts).properties(
+        width=LARG_TOT, height=230,
+        title=alt.Title(
+            text="Q2 — Acontecimentos por mês e ano",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Clique num ponto para filtrar mês (Shift acumula) · "
+                     "destaque = período selecionado · áreas de Q1/Q3/Q4/Q5 "
+                     "recalculam todas as linhas",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
+
+    # ==================================================================
+    # Q3 — Heatmap Área × Período (granularidade adaptativa)
+    # ==================================================================
+    x_ord_sort = alt.EncodingSortField(field="x_ord", op="min",
+                                       order="ascending")
+    x_adapt = alt.X("x_lbl:O", sort=x_ord_sort, title=None,
+                    axis=alt.Axis(labelAngle=0, labelOverlap="greedy",
+                                  labelColor="#DDD"))
+    fora_q3 = (f"{FORA_AREA} || "
+               f"({_ativo('clique_cel', 'area')} && !{C})")
+    realce_q3 = (
+        "(isValid(hover_area.area) && datum.area == hover_area.area[0]) || "
+        "(isValid(hover_q4.area) && datum.area == hover_q4.area[0]) || "
+        "(isValid(hover_q5.area) && datum.area == hover_q5.area[0]) || "
+        f"({gran} == 'mes' && isValid(hover_q2.mes) && "
+        "datum.mes_min == hover_q2.mes[0])"
+    )
+    y_q3 = alt.Y("area:N", sort=areas, title=None,
                  scale=alt.Scale(domain=areas),
                  axis=alt.Axis(labelLimit=260))
 
     celulas = alt.Chart().mark_rect(cornerRadius=3, height=33).encode(
-        x=x_v3, y=y_v3,
+        x=x_adapt, y=y_q3,
         color=alt.Color("valor:Q", title=unidade, legend=None,
                         scale=alt.Scale(range=["#1A1426", "#35274D",
                                                "#533B78", "#7252A3",
                                                "#916EC7"])),
-        opacity=alt.condition(fora_v3, alt.value(0.2), alt.value(1)),
-        stroke=alt.condition(realce_v3, alt.value("#FFFFFF"),
+        opacity=alt.condition(fora_q3, alt.value(0.2), alt.value(1)),
+        stroke=alt.condition(realce_q3, alt.value("#FFFFFF"),
                              alt.value(None)),
-        strokeWidth=alt.condition(realce_v3, alt.value(2.5), alt.value(0)),
+        strokeWidth=alt.condition(realce_q3, alt.value(2.5), alt.value(0)),
         tooltip=[alt.Tooltip("area:N", title="Área"),
                  alt.Tooltip("x_lbl:O", title="Período"),
-                 alt.Tooltip("valor:Q", title="Valor", format=".1f"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
                  alt.Tooltip("n:Q", title="Acontecimentos")],
     ).add_params(clique_cel, hover_cel)
     texto_cel = alt.Chart().mark_text(
         fontSize=11, fontWeight="bold", baseline="middle"
     ).encode(
-        x=x_v3, y=y_v3,
+        x=x_adapt, y=y_q3,
         text=alt.Text("rotulo_val:N"),
-        color=alt.condition(fora_v3, alt.value("#666666"),
+        color=alt.condition(fora_q3, alt.value("#666666"),
                             alt.value("#FFFFFF")))
 
-    v3 = alt.layer(celulas, texto_cel, data=dados).transform_calculate(
+    q3 = alt.layer(celulas, texto_cel, data=dados).transform_calculate(
         **calc_eixo
     ).transform_filter(
-        f"datum.k != 'grid' && {P} && ({CEL_ATIVO} || {L_SERIE}) && "
-        f"(datum.k == 'ev' || {gran_v3} != 'dia')"
+        f"datum.k != 'grid' && {P} && {L} && "
+        f"(datum.k == 'ev' || {gran} != 'dia')"
     ).transform_aggregate(
-        n="sum(n)", cob="sum(cob)", x_ord="min(x_ord)",
+        n="sum(n)", cob="sum(cob)", x_ord="min(x_ord)", mes_min="min(mes)",
         groupby=["area", "x_lbl"]
     ).transform_calculate(
-        valor=expr_val_v3,
+        valor=expr_val_q3,
         rotulo_val=(
-            f"({gran_v3} == 'dia' || {'false' if normalizar else 'true'} ? "
+            f"({gran} == 'dia' || {'false' if normalizar else 'true'} ? "
             "format(datum.valor, '.0f') : format(datum.valor, '.1f'))"
         ),
     ).properties(
-        width=LARG, height=330,
-        title="V3 · Área × período (clique numa célula p/ detalhar em V2 · "
-              "Shift acumula)")
+        width=LARG, height=260,
+        title=alt.Title(
+            text="Q3 — Área × período",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Clique numa célula para filtrar área e período · "
+                     "Shift acumula",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
-    # V1 — Barras por área (alinhada pixel a pixel com V3)
+    # Q4 — Perfil multidimensional das áreas (coordenadas paralelas)
     # ==================================================================
-    bar_fora = (f"({_ativo('clique_area', 'area')} && !{A}) || "
-                f"({_ativo('clique_cel', 'area')} && !{C_AREA})")
-    bar_realce = "isValid(hover_cel.area) && datum.area == hover_cel.area[0]"
-    y_bar = alt.Y("area:N", sort=areas, title=None, axis=None,
-                  scale=alt.Scale(domain=areas))
-
-    barras = alt.Chart().mark_bar(cornerRadiusEnd=3, height=24).encode(
-        x=alt.X("valor:Q", title=unidade),
-        y=y_bar,
-        color=alt.Color("area:N", scale=esc_area, legend=None),
-        opacity=alt.condition(bar_fora, alt.value(0.25), alt.value(1)),
-        stroke=alt.condition(bar_realce, alt.value("#FFFFFF"),
-                             alt.value(None)),
-        strokeWidth=alt.condition(bar_realce, alt.value(2.5), alt.value(0)),
-        tooltip=[alt.Tooltip("area:N", title="Área"),
-                 alt.Tooltip("valor:Q", title=unidade, format=".1f"),
-                 alt.Tooltip("n:Q", title="Acontecimentos")],
-    ).add_params(clique_area, hover_area)
-    rotulos = alt.Chart().mark_text(
-        align="left", dx=5, baseline="middle", color="#FFF"
-    ).encode(x="valor:Q", y=y_bar, text=alt.Text("valor:Q", format=fmt))
-
-    v1 = alt.layer(barras, rotulos, data=dados).transform_calculate(
-        **calc_eixo
-    ).transform_filter(
-        f"datum.k == 'grid' || ({P} && {C_X} && {FILT_L_EM_V3} && "
-        f"({CEL_ATIVO} || {L_SERIE}))"
-    ).transform_aggregate(
-        n="sum(n)", cob="sum(cob)", groupby=["area"]
-    ).transform_calculate(valor=expr_val_area).properties(
-        width=LARG_BAR, height=330, title="V1 · Por área (clique)")
+    q4 = construir_q4(
+        dados=dados,
+        areas=areas,
+        calc_eixo=calc_eixo,
+        esc_area=esc_area,
+        p_ev=P_EV,
+        c_x=C_X,
+        l_filt=L,
+        tempo_ativo=TEMPO_ATIVO,
+        fora_area=FORA_AREA,
+        clique_q4=clique_q4,
+        hover_q4=hover_q4,
+        largura=LARG_TOT,
+        ordem_eixos=ordem_eixos_q4,
+        escala=escala_q4,
+    )
 
     # ==================================================================
-    # V4 — Detalhes sob demanda (sem sobreposição de linhas)
+    # Q5 — Evolução da participação das áreas temáticas
     # ==================================================================
-    N_LINHAS = 10
-    det_filt = f"datum.k == 'ev' && {P_EV} && {FILT_AREA} && {C_X} && {L}"
-    contagem = base.transform_filter(det_filt).transform_aggregate(
+    q5 = construir_q5(
+        dados=dados,
+        areas=areas,
+        calc_eixo=calc_eixo,
+        esc_area=esc_area,
+        anos=anos,
+        p_filt=P,
+        c_x=C_X,
+        l_filt=L,
+        tempo_ativo=TEMPO_ATIVO,
+        fora_area=FORA_AREA,
+        clique_q5=clique_q5,
+        hover_q5=hover_q5,
+        largura=LARG_TOT,
+        metrica=metrica_q5,
+        layout=layout_q5,
+        area_base=area_base_q5,
+    )
+
+    # ==================================================================
+    # V4 — Detalhes sob demanda (totalmente oculto até clicar em Q3)
+    # ==================================================================
+    N_LINHAS = 20
+    CEL_ATIVO = f"({_ativo('clique_cel', 'area')} && {_ativo('clique_cel', 'x_lbl')})"
+    det_filt = f"{CEL_ATIVO} && datum.k == 'ev' && {P_EV} && {FILT_AREA} && {C_X} && {L}"
+
+    titulo_v4 = alt.Chart(pd.DataFrame({"_i": [0]})).transform_filter(
+        CEL_ATIVO
+    ).mark_text(
+        align="left", fontSize=14, fontWeight="bold", color="#FFFFFF",
+        text="Q3' · Detalhes sob demanda",
+    ).encode(x=alt.value(0), y=alt.value(8))
+
+    contagem_v4 = base.transform_filter(det_filt).transform_aggregate(
         total="count()"
     ).transform_calculate(
-        txt=f"datum.total + ' acontecimentos no recorte' + "
+        txt=f"datum.total + ' acontecimentos nas células selecionadas' + "
             f"(datum.total > {N_LINHAS} ? ' (mostrando os {N_LINHAS} "
             f"primeiros)' : '')"
     ).mark_text(align="left", fontSize=13, fontWeight="bold",
                 color="#CDB4DB").encode(
-        x=alt.value(0), y=alt.value(10), text="txt:N"
-    ).properties(
-        width=LARG_TOT, height=22,
-        title="V4 · Detalhes sob demanda (acontecimentos do recorte atual)")
+        x=alt.value(0), y=alt.value(28), text="txt:N")
 
-    y_rn = alt.Y("rn:O", scale=alt.Scale(domain=list(range(1, N_LINHAS + 1))),
-                 axis=None)
+    cabecalho_v4 = alt.layer(titulo_v4, contagem_v4).properties(
+        width=LARG_TOT, height=38)
+
+    y_rn = alt.Y("rn:O", axis=None)
     col = dict(align="left", fontSize=11, baseline="middle")
     c_data = alt.Chart().mark_text(color="#FFF", **col).encode(
         x=alt.value(0), y=y_rn, text="data_br:N")
@@ -603,24 +615,27 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         rotulo="length(datum.titulo) > 95 ? substring(datum.titulo, 0, 95)"
                " + '…' : datum.titulo",
         data_br="utcFormat(toDate(datum.ts), '%d/%m/%Y')"
-    ).properties(width=LARG_TOT, height=20 * N_LINHAS)
-    v4 = alt.vconcat(contagem, tabela, spacing=4)
+    ).properties(width=LARG_TOT, height=alt.Step(20))
+    v4 = alt.vconcat(cabecalho_v4, tabela, spacing=4)
 
     painel = alt.concat(
         overview,
-        foco,
-        indicador,
-        v2,
-        alt.hconcat(v3, v1, spacing=10).resolve_scale(color="independent"),
+        q1,
+        q2,
+        q3,
         v4,
+        *q4,
+        *q5,
+        columns=1,
         spacing=18,
-        align="none"
-    ).resolve_scale(color="independent", opacity="independent",
-                    shape="independent")
+        align="none",
+    ).resolve_scale(
+        color="independent", opacity="independent", shape="independent"
+    ).resolve_legend(color="independent")
 
     return painel.configure(background=FUNDO).configure_view(
         stroke=None).configure_axis(
         labelColor="#DDD", titleColor="#DDD", gridColor="#222",
         domainColor="#555", tickColor="#555").configure_title(
-        color="#FFF", fontSize=14, anchor="start").configure_legend(
+        color="#FFF", fontSize=22, anchor="start", frame="bounds").configure_legend(
         labelColor="#DDD", titleColor="#DDD")
