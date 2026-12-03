@@ -297,7 +297,7 @@ def construir_q4(
         linha_media = (
             alt.Chart(pd.DataFrame({"y": [0.0]}))
             .mark_rule(color="#999999", strokeDash=[5, 4], strokeWidth=1.5)
-            .encode(y="y:Q")
+            .encode(y=alt.Y("y:Q", title=None))
         )
         camadas_q4 = alt.layer(linha_media, camadas_q4)
 
