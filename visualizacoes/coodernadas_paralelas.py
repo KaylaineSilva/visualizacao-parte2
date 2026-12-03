@@ -16,7 +16,7 @@ INDICADORES = {
 ORDEM = list(INDICADORES.keys())
 
 
-def grafico_coordenadas_paralelas(df):
+def grafico_coordenadas_paralelas(df, ordem_eixos=None, escala="minmax"):
     dados = df.copy()
 
     dados["data"] = pd.to_datetime(
@@ -86,27 +86,54 @@ def grafico_coordenadas_paralelas(df):
     resumo["Total"] = resumo["total"]
     resumo["Meses ativos"] = resumo["meses_ativos"]
 
+    # Ordem reconfigurável dos eixos
+    eixos_ativos = [
+        e for e in (ordem_eixos or ORDEM) if e in ORDEM
+    ]
+    if len(eixos_ativos) < 2:
+        eixos_ativos = ORDEM
+
     # Transformar as colunas em linhas
     longo = resumo.melt(
         id_vars="area",
-        value_vars=ORDEM,
+        value_vars=eixos_ativos,
         var_name="indicador",
         value_name="valor"
     )
 
-    # Normalização min-max, por indicador
-    longo["normalizado"] = (
-        longo.groupby("indicador")["valor"]
-        .transform(
-            lambda x: (
-                (x - x.min()) / (x.max() - x.min())
-                if x.max() > x.min()
-                else pd.Series(
-                    0.5, index=x.index
+    # Re-codificação de escala: min-max [0, 1] ou z-score (desvio da média)
+    if escala == "zscore":
+        longo["valor_escala"] = (
+            longo.groupby("indicador")["valor"]
+            .transform(
+                lambda x: (
+                    (x - x.mean()) / x.std(ddof=0)
+                    if x.std(ddof=0) > 0
+                    else pd.Series(0.0, index=x.index)
                 )
             )
         )
-    )
+        titulo_y = "Desvio em relação à média (z-score)"
+        escala_y = alt.Scale(zero=True)
+        rotulo_escala = "Z-score"
+        fmt_escala = "+.2f"
+    else:
+        longo["valor_escala"] = (
+            longo.groupby("indicador")["valor"]
+            .transform(
+                lambda x: (
+                    (x - x.min()) / (x.max() - x.min())
+                    if x.max() > x.min()
+                    else pd.Series(
+                        0.5, index=x.index
+                    )
+                )
+            )
+        )
+        titulo_y = "Valor normalizado (0 a 1)"
+        escala_y = alt.Scale(domain=[0, 1])
+        rotulo_escala = "Valor normalizado"
+        fmt_escala = ".2f"
 
     # Valor original para o hover
     longo["valor_exibido"] = longo.apply(
@@ -128,7 +155,7 @@ def grafico_coordenadas_paralelas(df):
     base = alt.Chart(longo).encode(
         x=alt.X(
             "indicador:N",
-            sort=ORDEM,
+            sort=eixos_ativos,
             title=None,
             axis=alt.Axis(
                 labelAngle=0,
@@ -138,9 +165,9 @@ def grafico_coordenadas_paralelas(df):
         ),
 
         y=alt.Y(
-            "normalizado:Q",
-            title="Valor normalizado (0 a 1)",
-            scale=alt.Scale(domain=[0, 1])
+            "valor_escala:Q",
+            title=titulo_y,
+            scale=escala_y
         ),
 
         color=alt.Color(
@@ -176,9 +203,9 @@ def grafico_coordenadas_paralelas(df):
                 "valor_exibido:N", title="Valor real"
             ),
             alt.Tooltip(
-                "normalizado:Q",
-                title="Valor normalizado",
-                format=".2f"
+                "valor_escala:Q",
+                title=rotulo_escala,
+                format=fmt_escala
             )
         ]
     )
@@ -191,8 +218,21 @@ def grafico_coordenadas_paralelas(df):
         size=110
     )
 
+    camadas = [linhas, pontos]
+    if escala == "zscore":
+        linha_media = (
+            alt.Chart(pd.DataFrame({"y": [0.0]}))
+            .mark_rule(
+                color="#999999",
+                strokeDash=[5, 4],
+                strokeWidth=1.5
+            )
+            .encode(y="y:Q")
+        )
+        camadas = [linha_media, linhas, pontos]
+
     fig = (
-        alt.layer(linhas, pontos)
+        alt.layer(*camadas)
         .add_params(selecao_area)
         .properties(
             height=480,

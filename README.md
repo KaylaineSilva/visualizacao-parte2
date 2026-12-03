@@ -54,13 +54,13 @@ A visualização de **coordenadas paralelas**, desenvolvida em Altair, permite c
 4. **Meses ativos:** número de meses com pelo menos um acontecimento.
 5. **% 2º semestre:** proporção de atividades realizadas entre julho e dezembro.
 
-Os indicadores são normalizados **separadamente, de 0 a 1**, para permitir a comparação visual de métricas com unidades diferentes. Assim, `1` representa o maior valor observado para aquele indicador entre as áreas comparadas, e não necessariamente 100%. O valor original pode ser consultado no *hover*. É possível clicar em uma linha ou ponto para destacar uma área e dar um duplo clique para limpar a seleção.
+Os indicadores são normalizados **separadamente, de 0 a 1**, para permitir a comparação visual de métricas com unidades diferentes. Assim, `1` representa o maior valor observado para aquele indicador entre as áreas comparadas, e não necessariamente 100%. O valor original pode ser consultado no *hover*. É possível clicar em uma linha ou ponto para destacar uma área e dar um duplo clique para limpar a seleção. Também é possível reordenar os eixos e alternar para escala padronizada (Z-score).
 
 ### Q5 — Evolução da participação das áreas temáticas
 
 O **gráfico de áreas empilhadas** mostra como a participação percentual de cada área temática no total anual de acontecimentos varia entre os anos. Cada cor representa uma das sete áreas e, em cada ano, a soma das participações corresponde a 100%.
 
-Essa visualização permite investigar mudanças na composição temática da programação, complementando a comparação de quantidades absolutas. As diferenças devem ser interpretadas considerando a cobertura parcial de 2021 e 2026.
+Essa visualização permite investigar mudanças na composição temática da programação, complementando a comparação de quantidades absolutas. As diferenças devem ser interpretadas considerando a cobertura parcial de 2021 e 2026. A interface também permite alternar entre participação (%) e contagem absoluta, mudar o layout (empilhado, Streamgraph ou múltiplos pequenos) e escolher a área de base.
 
 ## Tecnologias utilizadas
 
