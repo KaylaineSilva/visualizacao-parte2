@@ -100,11 +100,25 @@ with st.sidebar:
             "desvio-padrão em relação à média do recorte (linha tracejada = 0)."
         ),
     )
-    metrica_q5_label = st.radio(
-        "Métrica em Q5",
-        options=["Participação (%)", "Contagem absoluta"],
-        key="metrica_q5",
-    )
+    eh_streamgraph = layout_q5_label == "Streamgraph (centralizado)"
+    if eh_streamgraph:
+        st.radio(
+            "Métrica em Q5",
+            options=["Contagem absoluta"],
+            index=0,
+            disabled=True,
+            help=(
+                "O Streamgraph utiliza contagem absoluta para exibir a variação "
+                "simétrica do volume ao longo dos anos."
+            ),
+        )
+        metrica_q5_label = "Contagem absoluta"
+    else:
+        metrica_q5_label = st.radio(
+            "Métrica em Q5",
+            options=["Participação (%)", "Contagem absoluta"],
+            key="metrica_q5",
+        )
 
     st.divider()
     st.caption("Dica: dê duplo clique sobre qualquer gráfico para limpar a "

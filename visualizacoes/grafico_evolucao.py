@@ -38,8 +38,10 @@ def construir_q5(
         ordem_areas.insert(0, area_base)
     areas_js = json.dumps(ordem_areas, ensure_ascii=False)
 
-    campo_valor = "n" if metrica == "quantidade" else "participacao"
-    if metrica == "quantidade":
+    # Streamgraph requer contagem absoluta para exibir a variação simétrica do volume
+    metrica_efetiva = "quantidade" if layout == "streamgraph" else metrica
+    campo_valor = "n" if metrica_efetiva == "quantidade" else "participacao"
+    if metrica_efetiva == "quantidade":
         titulo_y = "Acontecimentos"
         axis_y = alt.Axis(format=".0f")
         escala_y = alt.Scale(zero=True)
@@ -90,18 +92,7 @@ def construir_q5(
         )
         pm_fundo = (
             alt.Chart(name="q5_pm_fundo")
-            .transform_filter(f"({tempo_ativo}) && datum.k == 'ev'")
-            .transform_aggregate(n="sum(n)", groupby=["ano", "area"])
-            .transform_impute(
-                impute="n",
-                key="area",
-                keyvals=ordem_areas,
-                groupby=["ano"],
-                value=0,
-            )
-            .transform_joinaggregate(total_ano="sum(n)", groupby=["ano"])
-            .transform_filter("datum.total_ano > 0")
-            .transform_calculate(participacao="datum.n / datum.total_ano")
+            .transform_filter(f"({tempo_ativo})")
             .mark_line(strokeWidth=2)
             .encode(
                 x=x_ano,
@@ -111,8 +102,48 @@ def construir_q5(
                 tooltip=tooltip_fundo,
             )
         )
-        pm_frente_base = (
-            alt.Chart(name="q5_pm_frente")
+        pm_linha = (
+            alt.Chart(name="q5_pm_linha")
+            .transform_filter("datum.total_sel_ano > 0")
+            .mark_line(strokeWidth=2.5)
+            .encode(
+                x=x_ano,
+                y=y_pm,
+                color=cor_sem_leg,
+                opacity=op_frente,
+                tooltip=tooltip_frente,
+            )
+        )
+        pm_pts = (
+            alt.Chart(name="q5_pm_pts")
+            .transform_filter("datum.total_sel_ano > 0")
+            .mark_circle(size=55)
+            .encode(
+                x=x_ano,
+                y=y_pm,
+                color=cor_sem_leg,
+                opacity=op_frente,
+                tooltip=tooltip_frente,
+            )
+        )
+        larg_facet = max(240, (largura - 90) // 3)
+        grafico = (
+            alt.layer(pm_fundo, pm_linha, pm_pts)
+            .properties(width=larg_facet, height=160)
+            .facet(
+                data=dados,
+                facet=alt.Facet(
+                    "area:N",
+                    sort=ordem_areas,
+                    title=None,
+                    header=alt.Header(
+                        labelColor="#FFFFFF",
+                        labelFontSize=12,
+                        labelLimit=260,
+                    ),
+                ),
+                columns=3,
+            )
             .transform_calculate(**calc_eixo)
             .transform_filter("datum.k == 'ev'")
             .transform_calculate(
@@ -140,39 +171,6 @@ def construir_q5(
             )
             .transform_filter("datum.total_ano > 0")
             .transform_calculate(participacao="datum.n / datum.total_ano")
-            .transform_filter("datum.total_sel_ano > 0")
-        )
-        pm_linha = pm_frente_base.mark_line(strokeWidth=2.5).encode(
-            x=x_ano,
-            y=y_pm,
-            color=cor_sem_leg,
-            opacity=op_frente,
-            tooltip=tooltip_frente,
-        )
-        pm_pts = pm_frente_base.mark_circle(size=55).encode(
-            x=x_ano,
-            y=y_pm,
-            color=cor_sem_leg,
-            opacity=op_frente,
-            tooltip=tooltip_frente,
-        )
-        larg_facet = max(240, (largura - 90) // 3)
-        grafico = (
-            alt.layer(pm_fundo, pm_linha, pm_pts, data=dados)
-            .properties(width=larg_facet, height=160)
-            .facet(
-                facet=alt.Facet(
-                    "area:N",
-                    sort=ordem_areas,
-                    title=None,
-                    header=alt.Header(
-                        labelColor="#FFFFFF",
-                        labelFontSize=12,
-                        labelLimit=260,
-                    ),
-                ),
-                columns=3,
-            )
             .properties(
                 title=alt.Title(
                     text="Q5 — Evolução das áreas temáticas (múltiplos pequenos)",
@@ -195,14 +193,15 @@ def construir_q5(
         )
     else:
         offset_stack = "center" if layout == "streamgraph" else "zero"
+        interp_area = "monotone" if layout == "streamgraph" else "linear"
         if layout == "streamgraph":
             y_ini = alt.Y(
                 "y0:Q",
-                title=titulo_y,
+                title="Volume (Streamgraph centralizado)",
                 scale=alt.Scale(),
                 axis=alt.Axis(labels=False, ticks=False),
             )
-            titulo_q5 = "Q5 — Evolução das áreas temáticas (Streamgraph)"
+            titulo_q5 = "Q5 — Evolução do volume das áreas temáticas (Streamgraph)"
         else:
             y_ini = alt.Y(
                 "y0:Q",
@@ -212,7 +211,7 @@ def construir_q5(
             )
             titulo_q5 = (
                 "Q5 — Evolução do volume das áreas temáticas"
-                if metrica == "quantidade"
+                if metrica_efetiva == "quantidade"
                 else "Q5 — Evolução da participação das áreas temáticas"
             )
 
@@ -240,7 +239,7 @@ def construir_q5(
                 sort=[alt.SortField("area_ord", order="ascending")],
                 as_=["y0", "y1"],
             )
-            .mark_area()
+            .mark_area(interpolate=interp_area)
             .encode(
                 x=x_ano,
                 y=y_ini,
@@ -254,7 +253,7 @@ def construir_q5(
         q5_frente_area = (
             alt.Chart()
             .transform_filter(eh_contiguo)
-            .mark_area()
+            .mark_area(interpolate=interp_area)
             .encode(
                 x=x_ano,
                 y=y_ini,
