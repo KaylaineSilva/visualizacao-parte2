@@ -128,6 +128,8 @@ def construir_q4(
     clique_q4: alt.Parameter,
     hover_q4: alt.Parameter,
     largura: int = 1100,
+    ordem_eixos: list[str] | None = None,
+    escala: str = "minmax",
 ) -> list[alt.Chart]:
     """Q4 — Coordenadas paralelas coordenadas com linking + brushing estilo Q2.
 
@@ -137,13 +139,19 @@ def construir_q4(
       fica esmaecido ao fundo e os indicadores são recalculados em destaque
       para o recorte temporal selecionado.
     - Seleções de área (Q1, Q3 ou legendas interativas de Q4/Q5) destacam as
-      áreas escolhidas e esmaecem as demais, preservando a escala min-max.
+      áreas escolhidas e esmaecem as demais, preservando a escala.
+    - Suporta reordenação dos eixos (`ordem_eixos`) e alternância de escala
+      (`minmax` [0, 1] ou `zscore` com linha de média em 0).
     """
     tipo_palestra = TIPOS["palestra"]
     tipo_externo = TIPOS["evento_externo"]
 
+    eixos_ativos = [e for e in (ordem_eixos or ORDEM) if e in ORDEM]
+    if len(eixos_ativos) < 2:
+        eixos_ativos = ORDEM
+
     def _aplicar_pipeline(chart: alt.LayerChart, filtro: str) -> alt.LayerChart:
-        return (
+        pipe = (
             chart.transform_calculate(**calc_eixo)
             .transform_filter(filtro)
             .transform_calculate(
@@ -190,14 +198,31 @@ def construir_q4(
                     ),
                 }
             )
-            .transform_fold(ORDEM, as_=["indicador", "valor"])
-            .transform_joinaggregate(
+            .transform_fold(eixos_ativos, as_=["indicador", "valor"])
+        )
+
+        if escala == "zscore":
+            pipe = pipe.transform_joinaggregate(
+                vmean="mean(valor)",
+                vstdev="stdevp(valor)",
+                groupby=["indicador"],
+            ).transform_calculate(
+                valor_escala=(
+                    "datum.vstdev > 0 ? "
+                    "(datum.valor - datum.vmean) / datum.vstdev : 0"
+                ),
+                valor_exibido=(
+                    "substring(datum.indicador, 0, 1) == '%' ? "
+                    "format(datum.valor, '.1f') + '%' : format(datum.valor, '.0f')"
+                ),
+            )
+        else:
+            pipe = pipe.transform_joinaggregate(
                 vmin="min(valor)",
                 vmax="max(valor)",
                 groupby=["indicador"],
-            )
-            .transform_calculate(
-                normalizado=(
+            ).transform_calculate(
+                valor_escala=(
                     "datum.vmax > datum.vmin ? "
                     "(datum.valor - datum.vmin) / (datum.vmax - datum.vmin) : "
                     "(datum.vmax > 0 ? 0.5 : 0)"
@@ -207,20 +232,41 @@ def construir_q4(
                     "format(datum.valor, '.1f') + '%' : format(datum.valor, '.0f')"
                 ),
             )
-        )
+
+        return pipe
 
     x_ind = alt.X(
         "indicador:N",
-        scale=alt.Scale(domain=ORDEM),
-        sort=ORDEM,
+        scale=alt.Scale(domain=eixos_ativos),
+        sort=eixos_ativos,
         title=None,
         axis=alt.Axis(labelAngle=0, labelFontSize=12, labelLimit=160),
     )
-    y_norm = alt.Y(
-        "normalizado:Q",
-        title="Valor normalizado (0 a 1)",
-        scale=alt.Scale(domain=[0, 1]),
-    )
+    if escala == "zscore":
+        y_norm = alt.Y(
+            "valor_escala:Q",
+            title="Desvio em relação à média (z-score)",
+            scale=alt.Scale(zero=True),
+        )
+        rotulo_escala = "Z-score"
+        fmt_escala = "+.2f"
+        texto_nota = (
+            "Cada indicador foi padronizado em desvios-padrão em relação à "
+            "média do recorte (linha tracejada = 0). O hover apresenta os valores reais."
+        )
+    else:
+        y_norm = alt.Y(
+            "valor_escala:Q",
+            title="Valor normalizado (0 a 1)",
+            scale=alt.Scale(domain=[0, 1]),
+        )
+        rotulo_escala = "Valor normalizado"
+        fmt_escala = ".2f"
+        texto_nota = (
+            "Cada indicador foi normalizado separadamente entre 0 e 1. "
+            "O hover apresenta os valores reais."
+        )
+
     cor_sem_leg = alt.Color("area:N", scale=esc_area, legend=None)
     op_frente = alt.condition(fora_area, alt.value(0.08), alt.value(0.95))
 
@@ -240,13 +286,22 @@ def construir_q4(
             alt.Tooltip("area:N", title="Área temática"),
             alt.Tooltip("indicador:N", title="Indicador"),
             alt.Tooltip("valor_exibido:N", title="Valor real (recorte)"),
-            alt.Tooltip("normalizado:Q", title="Valor normalizado", format=".2f"),
+            alt.Tooltip("valor_escala:Q", title=rotulo_escala, format=fmt_escala),
         ],
     )
-    grafico = _aplicar_pipeline(
+    camadas_q4 = _aplicar_pipeline(
         alt.layer(q4_frente_linhas, q4_frente_pts, data=dados),
         f"datum.k == 'grid' || (datum.k == 'ev' && {p_ev} && {c_x} && {l_filt})",
-    ).properties(
+    )
+    if escala == "zscore":
+        linha_media = (
+            alt.Chart(pd.DataFrame({"y": [0.0]}))
+            .mark_rule(color="#999999", strokeDash=[5, 4], strokeWidth=1.5)
+            .encode(y="y:Q")
+        )
+        camadas_q4 = alt.layer(linha_media, camadas_q4)
+
+    grafico = camadas_q4.properties(
         width=largura,
         height=400,
         title=alt.Title(
@@ -285,8 +340,7 @@ def construir_q4(
             align="left",
             fontSize=12,
             color="#999999",
-            text="Cada indicador foi normalizado separadamente entre 0 e 1. "
-                 "O hover apresenta os valores reais.",
+            text=texto_nota,
         )
         .encode(x=alt.value(0), y=alt.value(10))
         .properties(width=largura, height=22)

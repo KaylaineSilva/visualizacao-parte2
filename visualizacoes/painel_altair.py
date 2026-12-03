@@ -140,8 +140,19 @@ def _eixo_tempo_v0():
     )
 
 
-def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
-              normalizar: bool, modo_gran: str = "auto") -> alt.TopLevelMixin:
+def construir(
+    df: pd.DataFrame,
+    cob_dias: pd.DataFrame,
+    areas: list,
+    normalizar: bool,
+    modo_gran: str = "auto",
+    ordem_q1_dinamica: bool = True,
+    ordem_eixos_q4: list[str] | None = None,
+    escala_q4: str = "minmax",
+    metrica_q5: str = "participacao",
+    layout_q5: str = "empilhado",
+    area_base_q5: str | None = None,
+) -> alt.TopLevelMixin:
     dados = montar_dados(df, cob_dias, areas)
 
     # Parâmetros (seleções) compartilhados entre todas as visões
@@ -290,7 +301,11 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     )
     x_q1 = alt.X(
         "area:N",
-        sort=alt.EncodingSortField(field="n", op="max", order="descending"),
+        sort=(
+            alt.EncodingSortField(field="n", op="max", order="descending")
+            if ordem_q1_dinamica
+            else areas
+        ),
         title="Área temática",
         axis=alt.Axis(labelAngle=-25, labelLimit=180),
     )
@@ -503,6 +518,8 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         clique_q4=clique_q4,
         hover_q4=hover_q4,
         largura=LARG_TOT,
+        ordem_eixos=ordem_eixos_q4,
+        escala=escala_q4,
     )
 
     # ==================================================================
@@ -522,6 +539,9 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         clique_q5=clique_q5,
         hover_q5=hover_q5,
         largura=LARG_TOT,
+        metrica=metrica_q5,
+        layout=layout_q5,
+        area_base=area_base_q5,
     )
 
     # ==================================================================
