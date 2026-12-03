@@ -1,12 +1,16 @@
 
+import json
+
 import altair as alt
 import pandas as pd
 
 from preparo import CORES_AREAS
+from visualizacoes.coodernadas_paralelas import legenda_areas_interativa
 
 
 def construir_q5(
     dados: pd.DataFrame,
+    areas: list[str],
     calc_eixo: dict,
     esc_area: alt.Scale,
     anos: list[int],
@@ -17,94 +21,111 @@ def construir_q5(
     fora_area: str,
     clique_q5: alt.Parameter,
     hover_q5: alt.Parameter,
-    largura: int = 760,
-) -> alt.LayerChart:
+    largura: int = 1100,
+) -> list[alt.Chart]:
     """Q5 — Evolução da participação das áreas temáticas com linking + brushing estilo Q2.
 
-    - Quando há seleção temporal (V0, Q3 ou Q2), o histórico completo fica
-      esmaecido ao fundo e a parcela selecionada permanece em destaque
-      (usando barra empilhada quando o recorte abrange apenas 1 ano).
-    - Seleções de área (Q1, Q3, Q4 ou Q5) destacam as áreas escolhidas e
-      esmaecem as demais, mantendo o contexto de participação sobre 100%.
+    - Calcula a participação anual (`y0`/`y1`) sobre todos os acontecimentos do
+      ano com ordem fixa das áreas (`area_ord`) e imputação de zeros, garantindo
+      que o destaque do período selecionado (`q5_frente`) coincida pixel a pixel
+      com o histórico esmaecido ao fundo (`q5_fundo`), sem deslocamento vertical
+      mesmo ao selecionar um único mês/dia ou áreas com 0 eventos.
     """
+    areas_js = json.dumps(areas, ensure_ascii=False)
+
     x_ano = alt.X(
         "ano:O",
-        scale=alt.Scale(domain=anos),
+        scale=alt.Scale(domain=anos, padding=0.04),
         title="Ano",
         axis=alt.Axis(labelAngle=0),
     )
-    y_part = alt.Y(
-        "participacao:Q",
-        stack="zero",
+    y_ini = alt.Y(
+        "y0:Q",
         title="Participação (%)",
         scale=alt.Scale(domain=[0, 1]),
         axis=alt.Axis(format=".0%"),
     )
-    cor_com_leg = alt.Color(
-        "area:N",
-        title="Área temática",
-        scale=esc_area,
-        legend=alt.Legend(orient="bottom", columns=2, labelLimit=320),
-    )
     cor_sem_leg = alt.Color("area:N", scale=esc_area, legend=None)
 
-    op_fundo = alt.condition(
-        f"({tempo_ativo}) && !({fora_area})",
-        alt.value(0.20),
-        alt.value(0.0),
-    )
-    op_frente = alt.condition(fora_area, alt.value(0.15), alt.value(0.95))
+    op_fundo = alt.condition(fora_area, alt.value(0.05), alt.value(0.20))
+    op_frente = alt.condition(fora_area, alt.value(0.12), alt.value(0.95))
 
     tooltip_fundo = [
-        alt.Tooltip("ano:O", title="Ano (período completo)"),
+        alt.Tooltip("ano:O", title="Ano"),
         alt.Tooltip("area:N", title="Área"),
-        alt.Tooltip("n:Q", title="Acontecimentos"),
-        alt.Tooltip("participacao:Q", title="Participação", format=".1%"),
+        alt.Tooltip("n:Q", title="Acontecimentos no ano"),
+        alt.Tooltip("participacao:Q", title="Participação no ano", format=".1%"),
     ]
     tooltip_frente = [
         alt.Tooltip("ano:O", title="Ano"),
         alt.Tooltip("area:N", title="Área"),
-        alt.Tooltip("n:Q", title="Acontecimentos no recorte"),
-        alt.Tooltip("participacao:Q", title="Participação no recorte", format=".1%"),
+        alt.Tooltip("n:Q", title="Acontecimentos no ano"),
+        alt.Tooltip("participacao:Q", title="Participação no ano", format=".1%"),
+        alt.Tooltip("n_sel_exib:Q", title="Acontecimentos no recorte"),
     ]
 
     q5_fundo = (
         alt.Chart(dados)
-        .transform_filter("datum.k != 'grid'")
+        .transform_filter(f"({tempo_ativo}) && datum.k == 'ev'")
         .transform_aggregate(n="sum(n)", groupby=["ano", "area"])
+        .transform_impute(
+            impute="n",
+            key="area",
+            keyvals=areas,
+            groupby=["ano"],
+            value=0,
+        )
         .transform_joinaggregate(total_ano="sum(n)", groupby=["ano"])
         .transform_filter("datum.total_ano > 0")
-        .transform_calculate(participacao="datum.n / datum.total_ano")
+        .transform_calculate(
+            participacao="datum.n / datum.total_ano",
+            area_ord=f"indexof({areas_js}, datum.area)",
+        )
+        .transform_stack(
+            stack="participacao",
+            groupby=["ano"],
+            sort=[alt.SortField("area_ord", order="ascending")],
+            as_=["y0", "y1"],
+        )
         .mark_area()
         .encode(
             x=x_ano,
-            y=y_part,
+            y=y_ini,
+            y2="y1:Q",
             color=cor_sem_leg,
             opacity=op_fundo,
             tooltip=tooltip_fundo,
         )
     )
 
+    # Usa mark_area apenas quando há 2+ anos contíguos; caso contrário (1 ano ou
+    # anos espaçados via Shift+clique em Q3), usa mark_rule sobre a mesma escala
+    # point de X e com os MESMOS y0/y1 anuais do fundo.
+    eh_contiguo = (
+        "datum.n_anos >= 2 && (datum.ano_max - datum.ano_min + 1) == datum.n_anos"
+    )
     q5_frente_area = (
         alt.Chart()
+        .transform_filter(eh_contiguo)
         .mark_area()
         .encode(
             x=x_ano,
-            y=y_part,
-            color=cor_com_leg,
+            y=y_ini,
+            y2="y1:Q",
+            color=cor_sem_leg,
             opacity=op_frente,
             tooltip=tooltip_frente,
         )
-        .add_params(clique_q5, hover_q5)
     )
 
-    q5_frente_bar = (
+    q5_frente_regua = (
         alt.Chart()
-        .transform_filter("datum.n_anos == 1")
-        .mark_bar(size=34)
+        .transform_filter(f"!({eh_contiguo}) && datum.n > 0")
+        .mark_rule(strokeWidth=26)
         .encode(
             x=x_ano,
-            y=y_part,
+            y=y_ini,
+            y2="y1:Q",
             color=cor_sem_leg,
             opacity=op_frente,
             tooltip=tooltip_frente,
@@ -112,24 +133,96 @@ def construir_q5(
     )
 
     q5_frente = (
-        alt.layer(q5_frente_area, q5_frente_bar, data=dados)
+        alt.layer(q5_frente_area, q5_frente_regua, data=dados)
         .transform_calculate(**calc_eixo)
-        .transform_filter(f"datum.k != 'grid' && {p_filt} && {c_x} && {l_filt}")
-        .transform_aggregate(n="sum(n)", groupby=["ano", "area"])
-        .transform_joinaggregate(total_ano="sum(n)", groupby=["ano"])
+        .transform_filter("datum.k == 'ev'")
+        .transform_calculate(
+            em_recorte=f"({p_filt} && {c_x} && {l_filt}) ? 1 : 0"
+        )
+        .transform_aggregate(
+            n="sum(n)",
+            n_sel="sum(em_recorte)",
+            groupby=["ano", "area"],
+        )
+        .transform_impute(
+            impute="n",
+            key="area",
+            keyvals=areas,
+            groupby=["ano"],
+            value=0,
+        )
+        .transform_calculate(
+            n_sel_exib="isValid(datum.n_sel) ? datum.n_sel : 0"
+        )
+        .transform_joinaggregate(
+            total_ano="sum(n)",
+            total_sel_ano="sum(n_sel_exib)",
+            groupby=["ano"],
+        )
         .transform_filter("datum.total_ano > 0")
-        .transform_calculate(participacao="datum.n / datum.total_ano")
-        .transform_joinaggregate(n_anos="distinct(ano)")
+        .transform_calculate(
+            participacao="datum.n / datum.total_ano",
+            area_ord=f"indexof({areas_js}, datum.area)",
+        )
+        .transform_stack(
+            stack="participacao",
+            groupby=["ano"],
+            sort=[alt.SortField("area_ord", order="ascending")],
+            as_=["y0", "y1"],
+        )
+        .transform_filter("datum.total_sel_ano > 0")
+        .transform_joinaggregate(
+            n_anos="distinct(ano)",
+            ano_min="min(ano)",
+            ano_max="max(ano)",
+        )
     )
 
-    return alt.layer(q5_fundo, q5_frente).properties(
+    grafico = alt.layer(q5_fundo, q5_frente).properties(
         width=largura,
-        height=320,
-        title=(
-            "Q5 · Evolução da participação das áreas temáticas "
-            "(destaque = período selecionado · clique numa área p/ filtrar)"
+        height=400,
+        title=alt.Title(
+            text="Q5 — Evolução da participação das áreas temáticas",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle=[
+                "Observe como a participação percentual de cada área temática mudou ao longo dos anos.",
+                "Clique nas áreas da legenda abaixo para filtrar "
+                "(Shift acumula · duplo clique na legenda limpa) · destaque = período selecionado.",
+            ],
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=8,
+            subtitleLineHeight=20,
+            offset=12,
         ),
     )
+
+    legenda = legenda_areas_interativa(
+        areas=areas,
+        esc_area=esc_area,
+        fora_area=fora_area,
+        clique_leg=clique_q5,
+        hover_leg=hover_q5,
+        nome_view="legenda_q5",
+        largura=largura,
+    )
+
+    nota = (
+        alt.Chart(pd.DataFrame({"_i": [0]}))
+        .mark_text(
+            align="left",
+            fontSize=12,
+            color="#999999",
+            text="Os anos de 2021 e 2026 possuem períodos de coleta parciais.",
+        )
+        .encode(x=alt.value(0), y=alt.value(10))
+        .properties(width=largura, height=22)
+    )
+
+    return [grafico, legenda, nota]
 
 
 def grafico_evolucao(df):

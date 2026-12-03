@@ -35,8 +35,8 @@ alt.data_transformers.disable_max_rows()
 
 FUNDO = "#000000"
 CINZA = "#3A3A3A"
-LARG = 760
-LARG_TOT = 950
+LARG = 940
+LARG_TOT = 1100
 
 # Campo gravado pelo brush contínuo de V0 (x = ym_str:T).
 BF = "ym_str"
@@ -267,10 +267,18 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     overview = alt.layer(v0_fundo, v0_frente).properties(
         width=LARG_TOT, height=130,
         title=alt.Title(
-            "V0 · Visão geral temporal",
+            text="V0 — Visão geral temporal",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
             subtitle="Arraste para selecionar um período contínuo (arraste a "
                      "seleção para panear · duplo clique limpa)",
-            subtitleColor="#AAA"))
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
     # Q1 — Barras verticais de acontecimentos por área (reordena + reescala)
@@ -287,8 +295,9 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         axis=alt.Axis(labelAngle=-25, labelLimit=180),
     )
 
-    q1_barras = alt.Chart().mark_bar(
-        width=56, cornerRadiusTopLeft=3, cornerRadiusTopRight=3
+    q1_barras = alt.Chart(name="q1_barras").mark_bar(
+        width=56, cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
+        cursor="pointer",
     ).encode(
         x=x_q1,
         y=alt.Y("n:Q", title="Acontecimentos"),
@@ -312,9 +321,20 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     ).transform_aggregate(
         n="sum(n)", groupby=["area"]
     ).properties(
-        width=LARG, height=260,
-        title="Q1 · Acontecimentos por área (clique p/ filtrar · reordena "
-              "e reescala conforme o período selecionado)")
+        width=LARG_TOT, height=260,
+        title=alt.Title(
+            text="Q1 — Acontecimentos por área",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Clique numa barra para filtrar · reordena e reescala "
+                     "conforme o período selecionado",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
     # Q2 — Linhas de acontecimentos por mês (cada ano = 1 linha) + brushing
@@ -378,9 +398,20 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     ).transform_calculate(valor=expr_val_q2)
 
     q2 = alt.layer(q2_fundo, q2_frente).properties(
-        width=LARG, height=230,
-        title="Q2 · Acontecimentos por mês e ano (destaque = período "
-              "selecionado · áreas de Q1/Q3/Q4/Q5 recalculam todas as linhas)")
+        width=LARG_TOT, height=230,
+        title=alt.Title(
+            text="Q2 — Acontecimentos por mês e ano",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Destaque = período selecionado · áreas de Q1/Q3/Q4/Q5 "
+                     "recalculam todas as linhas",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
     # Q3 — Heatmap Área × Período (granularidade adaptativa)
@@ -442,14 +473,26 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         ),
     ).properties(
         width=LARG, height=260,
-        title="Q3 · Área × período (clique numa célula p/ filtrar área e "
-              "período · Shift acumula)")
+        title=alt.Title(
+            text="Q3 — Área × período",
+            fontSize=22,
+            fontWeight="bold",
+            color="#FFFFFF",
+            frame="bounds",
+            subtitle="Clique numa célula para filtrar área e período · "
+                     "Shift acumula",
+            subtitleFontSize=13,
+            subtitleColor="#CCCCCC",
+            subtitlePadding=6,
+            offset=10,
+        ))
 
     # ==================================================================
     # Q4 — Perfil multidimensional das áreas (coordenadas paralelas)
     # ==================================================================
     q4 = construir_q4(
         dados=dados,
+        areas=areas,
         calc_eixo=calc_eixo,
         esc_area=esc_area,
         p_ev=P_EV,
@@ -459,7 +502,7 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         fora_area=FORA_AREA,
         clique_q4=clique_q4,
         hover_q4=hover_q4,
-        largura=LARG,
+        largura=LARG_TOT,
     )
 
     # ==================================================================
@@ -467,6 +510,7 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     # ==================================================================
     q5 = construir_q5(
         dados=dados,
+        areas=areas,
         calc_eixo=calc_eixo,
         esc_area=esc_area,
         anos=anos,
@@ -477,7 +521,7 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         fora_area=FORA_AREA,
         clique_q5=clique_q5,
         hover_q5=hover_q5,
-        largura=LARG,
+        largura=LARG_TOT,
     )
 
     # ==================================================================
@@ -507,8 +551,7 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
     cabecalho_v4 = alt.layer(titulo_v4, contagem_v4).properties(
         width=LARG_TOT, height=38)
 
-    y_rn = alt.Y("rn:O", scale=alt.Scale(domain=list(range(1, N_LINHAS + 1))),
-                 axis=None)
+    y_rn = alt.Y("rn:O", axis=None)
     col = dict(align="left", fontSize=11, baseline="middle")
     c_data = alt.Chart().mark_text(color="#FFF", **col).encode(
         x=alt.value(0), y=y_rn, text="data_br:N")
@@ -532,24 +575,27 @@ def construir(df: pd.DataFrame, cob_dias: pd.DataFrame, areas: list,
         rotulo="length(datum.titulo) > 95 ? substring(datum.titulo, 0, 95)"
                " + '…' : datum.titulo",
         data_br="utcFormat(toDate(datum.ts), '%d/%m/%Y')"
-    ).properties(width=LARG_TOT, height=20 * N_LINHAS)
+    ).properties(width=LARG_TOT, height=alt.Step(20))
     v4 = alt.vconcat(cabecalho_v4, tabela, spacing=4)
 
-    painel = alt.vconcat(
+    painel = alt.concat(
         overview,
         q1,
         q2,
         q3,
-        q4,
-        q5,
         v4,
-        spacing=20,
-    ).resolve_scale(color="independent", opacity="independent",
-                    shape="independent")
+        *q4,
+        *q5,
+        columns=1,
+        spacing=18,
+        align="none",
+    ).resolve_scale(
+        color="independent", opacity="independent", shape="independent"
+    ).resolve_legend(color="independent")
 
     return painel.configure(background=FUNDO).configure_view(
         stroke=None).configure_axis(
         labelColor="#DDD", titleColor="#DDD", gridColor="#222",
         domainColor="#555", tickColor="#555").configure_title(
-        color="#FFF", fontSize=14, anchor="start").configure_legend(
+        color="#FFF", fontSize=22, anchor="start", frame="bounds").configure_legend(
         labelColor="#DDD", titleColor="#DDD")

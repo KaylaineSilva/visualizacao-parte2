@@ -73,10 +73,5 @@ st.altair_chart(
     construir(df, cob, areas, normalizar,
               modo_gran=GRANULARIDADES[rotulo_gran]),
     theme=None,
-)
-
-st.caption(
-    "Em Q4, cada indicador é normalizado separadamente entre 0 e 1 (o hover "
-    "apresenta os valores reais). Os anos de 2021 e 2026 possuem períodos de "
-    "coleta parciais."
+    width="content",
 )
