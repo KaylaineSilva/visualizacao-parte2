@@ -230,6 +230,7 @@ def construir(
     esc_ano = alt.Scale(domain=anos,
                         range=[CORES_ANOS.get(a, "#AAA") for a in anos])
     unidade = "média/mês coberto" if normalizar else "acontecimentos"
+    fmt_val = ".1f" if normalizar else ".0f"
 
     if normalizar:
         expr_val_q3 = (
@@ -343,8 +344,13 @@ def construir(
             fontWeight="bold",
             color="#FFFFFF",
             frame="bounds",
-            subtitle="Clique numa barra para filtrar · reordena e reescala "
-                     "conforme o período selecionado",
+            subtitle=(
+                "Clique numa barra para filtrar · reordena e reescala "
+                "conforme o período selecionado"
+                if ordem_q1_dinamica
+                else "Clique numa barra para filtrar · ordem definida na barra "
+                     "lateral · reescala conforme o período selecionado"
+            ),
             subtitleFontSize=13,
             subtitleColor="#CCCCCC",
             subtitlePadding=6,
@@ -376,7 +382,7 @@ def construir(
         opacity=alt.condition(TEMPO_ATIVO, alt.value(0.15), alt.value(0.85)),
         tooltip=[alt.Tooltip("ano:N", title="Ano"),
                  alt.Tooltip("mes:O", title="Mês"),
-                 alt.Tooltip("valor:Q", title=unidade, format=".1f"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
                  alt.Tooltip("n:Q", title="Acontecimentos (áreas selecionadas)")],
     )
     q2_fundo = alt.layer(
@@ -400,7 +406,7 @@ def construir(
         opacity=alt.value(1),
         tooltip=[alt.Tooltip("ano:N", title="Ano"),
                  alt.Tooltip("mes:O", title="Mês"),
-                 alt.Tooltip("valor:Q", title=unidade, format=".1f"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
                  alt.Tooltip("n:Q", title="Acontecimentos no recorte")],
     ).add_params(clique_linha, hover_q2)
     q2_frente = alt.layer(
@@ -461,7 +467,7 @@ def construir(
         strokeWidth=alt.condition(realce_q3, alt.value(2.5), alt.value(0)),
         tooltip=[alt.Tooltip("area:N", title="Área"),
                  alt.Tooltip("x_lbl:O", title="Período"),
-                 alt.Tooltip("valor:Q", title="Valor", format=".1f"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
                  alt.Tooltip("n:Q", title="Acontecimentos")],
     ).add_params(clique_cel, hover_cel)
     texto_cel = alt.Chart().mark_text(
