@@ -161,7 +161,7 @@ def construir(
     clique_cel = alt.selection_point(name="clique_cel",
                                      fields=["area", "x_lbl"])
     clique_linha = alt.selection_point(name="clique_linha",
-                                       fields=["ano", "mes"])
+                                       fields=["ym_str"])
     clique_q4 = alt.selection_point(name="clique_q4", fields=["area"])
     clique_q5 = alt.selection_point(name="clique_q5", fields=["area"])
 
@@ -184,10 +184,17 @@ def construir(
              f"(datum.ym_fim > time(brush.{BF}[0]) && "
              f"datum.ym_ini < time(brush.{BF}[1])))")
     P = f"(datum.k == 'cob' ? {P_COB} : {P_EV})"
-    SPAN = (f"(isValid(brush.{BF}) ? "
-            f"(time(brush.{BF}[1]) - time(brush.{BF}[0])) / 864e5 : 2015)")
+    SPAN_BRUSH = (f"(isValid(brush.{BF}) ? "
+                  f"(time(brush.{BF}[1]) - time(brush.{BF}[0])) / 864e5 : 2015)")
+    SPAN_Q2 = (
+        "(isValid(clique_linha.ym_str) ? "
+        "(length(clique_linha.ym_str) <= 1 ? 30 : "
+        "length(clique_linha.ym_str) * 35) : 2015)"
+    )
+    SPAN = f"min({SPAN_BRUSH}, {SPAN_Q2})"
 
-    # Granularidade adaptativa (Q3)
+    # Granularidade adaptativa (Q3): responde ao brush de V0 e aos pontos de Q2
+    # (1 mês em Q2 -> dia; 2 a 20 meses -> mês/ano; >20 meses -> ano)
     if modo_gran in ("ano", "mes", "dia"):
         gran = f"'{modo_gran}'"
     else:
@@ -197,9 +204,7 @@ def construir(
     C_AREA = _em("clique_cel", "area")
     C_X = _em("clique_cel", "x_lbl")
     C = f"({C_AREA} && {C_X})"
-    L_ANO = _em("clique_linha", "ano")
-    L_MES = _em("clique_linha", "mes")
-    L = f"({L_ANO} && {L_MES})"
+    L = _em("clique_linha", "ym_str")
     Q4_AREA = _em("clique_q4", "area")
     Q5_AREA = _em("clique_q5", "area")
 
@@ -366,7 +371,7 @@ def construir(
     #   fica esmaecido (dimmed) e apenas a parcela selecionada permanece em
     #   destaque com marcadores.
     TEMPO_ATIVO = (f"(isValid(brush.{BF}) || {_ativo('clique_cel', 'x_lbl')} "
-                   f"|| {_ativo('clique_linha', 'ano')})")
+                   f"|| {_ativo('clique_linha', 'ym_str')})")
     x_mes = alt.X("mes:O", scale=alt.Scale(domain=list(range(1, 13))),
                   axis=_eixo_meses())
 
@@ -380,17 +385,13 @@ def construir(
         x=x_mes, y="valor:Q",
         color=alt.Color("ano:N", scale=esc_ano, legend=None),
         opacity=alt.condition(TEMPO_ATIVO, alt.value(0.15), alt.value(0.85)),
-        tooltip=[alt.Tooltip("ano:N", title="Ano"),
-                 alt.Tooltip("mes:O", title="Mês"),
-                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
-                 alt.Tooltip("n:Q", title="Acontecimentos (áreas selecionadas)")],
     )
     q2_fundo = alt.layer(
         q2_fundo_linhas, q2_fundo_pts, data=dados
     ).transform_filter(
         f"datum.k != 'grid' && (datum.k == 'cob' || {FILT_AREA})"
     ).transform_aggregate(
-        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes"]
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
     ).transform_calculate(valor=expr_val_q2)
 
     q2_frente_linhas = alt.Chart().mark_line(strokeWidth=2.8).encode(
@@ -404,21 +405,33 @@ def construir(
         size=alt.condition(clique_linha, alt.value(150), alt.value(55),
                            empty=False),
         opacity=alt.value(1),
-        tooltip=[alt.Tooltip("ano:N", title="Ano"),
-                 alt.Tooltip("mes:O", title="Mês"),
-                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
-                 alt.Tooltip("n:Q", title="Acontecimentos no recorte")],
-    ).add_params(clique_linha, hover_q2)
+    )
     q2_frente = alt.layer(
         q2_frente_linhas, q2_frente_pts, data=dados
     ).transform_calculate(**calc_eixo).transform_filter(
         f"datum.k != 'grid' && {P} && {C_X} && {L} && "
         f"(datum.k == 'cob' || {FILT_AREA})"
     ).transform_aggregate(
-        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes"]
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
     ).transform_calculate(valor=expr_val_q2)
 
-    q2 = alt.layer(q2_fundo, q2_frente).properties(
+    # Camada interativa sobre todos os pontos de Q2 para permitir clique e
+    # Shift+clique em múltiplos meses mesmo com pontos esmaecidos ao fundo.
+    q2_hit_pts = alt.Chart(dados).transform_filter(
+        f"datum.k != 'grid' && (datum.k == 'cob' || {FILT_AREA})"
+    ).transform_aggregate(
+        n="sum(n)", cob="sum(cob_ref)", groupby=["ano", "mes", "ym_str"]
+    ).transform_calculate(valor=expr_val_q2).mark_circle(
+        size=180, opacity=0.001, cursor="pointer"
+    ).encode(
+        x=x_mes, y="valor:Q",
+        tooltip=[alt.Tooltip("ano:N", title="Ano"),
+                 alt.Tooltip("mes:O", title="Mês"),
+                 alt.Tooltip("valor:Q", title=unidade, format=fmt_val),
+                 alt.Tooltip("n:Q", title="Acontecimentos (áreas selecionadas)")],
+    ).add_params(clique_linha, hover_q2)
+
+    q2 = alt.layer(q2_fundo, q2_frente, q2_hit_pts).properties(
         width=LARG_TOT, height=230,
         title=alt.Title(
             text="Q2 — Acontecimentos por mês e ano",
@@ -426,7 +439,8 @@ def construir(
             fontWeight="bold",
             color="#FFFFFF",
             frame="bounds",
-            subtitle="Destaque = período selecionado · áreas de Q1/Q3/Q4/Q5 "
+            subtitle="Clique num ponto para filtrar mês (Shift acumula) · "
+                     "destaque = período selecionado · áreas de Q1/Q3/Q4/Q5 "
                      "recalculam todas as linhas",
             subtitleFontSize=13,
             subtitleColor="#CCCCCC",
