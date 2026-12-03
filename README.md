@@ -37,10 +37,10 @@ O painel reúne visualizações coordenadas, permitindo selecionar períodos e �
 
 - **V0 — Visão geral temporal:** apresenta a distribuição mensal dos acontecimentos e permite selecionar um intervalo de tempo por arraste.
 - **V0′ — Foco por área:** detalha a ocorrência das atividades por área temática e adapta a representação conforme o intervalo selecionado.
-- **V1 — Distribuição por área:** compara a quantidade de acontecimentos entre as áreas em barras horizontais.
-- **V2 — Evolução temporal:** acompanha as mudanças ao longo do tempo e permite explorar diferentes níveis de detalhe.
-- **V3 — Área × período:** utiliza um mapa de calor para comparar áreas e períodos. A seleção de células permite aprofundar a análise temporal.
-- **V4 — Detalhes sob demanda:** apresenta informações sobre acontecimentos que pertencem ao recorte selecionado.
+- **Q1 — Distribuição por área:** compara a quantidade de acontecimentos entre as áreas em barras horizontais.
+- **Q2 — Evolução temporal:** acompanha as mudanças ao longo do tempo e permite explorar diferentes níveis de detalhe.
+- **Q3 — Área × período:** utiliza um mapa de calor para comparar áreas e períodos. A seleção de células permite aprofundar a análise temporal.
+- **Q3′ — Detalhes sob demanda:** apresenta informações sobre acontecimentos que pertencem ao recorte selecionado.
 
 O painel foi pensado para partir de uma visão geral, permitir seleção e detalhamento e, por fim, mostrar os registros correspondentes.
 
