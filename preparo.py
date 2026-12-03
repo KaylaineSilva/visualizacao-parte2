@@ -45,6 +45,7 @@ CORES_ANOS = {
 
 def carregar_eventos(caminho: str = CAMINHO_DADOS) -> pd.DataFrame:
     df = pd.read_csv(caminho)
+    df = df.drop_duplicates(subset=["id"]).copy()
     df["tipo"] = df["tipo"].str.strip().str.lower()
     df["area"] = df["area"].str.strip()
     df["titulo"] = df["titulo"].str.strip()
