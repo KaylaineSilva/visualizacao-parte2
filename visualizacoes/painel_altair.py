@@ -575,7 +575,7 @@ def construir(
         CEL_ATIVO
     ).mark_text(
         align="left", fontSize=14, fontWeight="bold", color="#FFFFFF",
-        text="V4 · Detalhes sob demanda",
+        text="Q3' · Detalhes sob demanda",
     ).encode(x=alt.value(0), y=alt.value(8))
 
     contagem_v4 = base.transform_filter(det_filt).transform_aggregate(
