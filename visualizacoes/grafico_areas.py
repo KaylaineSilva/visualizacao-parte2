@@ -10,13 +10,13 @@ import pandas as pd
 import plotly.express as px
 
 CORES_AREAS = {
-    "Matemática e Estatística": "#CDB4DB",
-    "Geral / Outros": "#B8BEC8",
-    "Inteligência Artificial e Ciência de Dados": "#A8DADC",
-    "Computação e Tecnologia": "#A9C5F5",
-    "Educação e Licenciatura": "#B9DDAA",
-    "Institucional, Cultura e Sociedade": "#FFCAD4",
-    "Inovação, Negócios e Carreira": "#FFE5B4"
+    "Matemática e Estatística": "#CC79A7",
+    "Geral / Outros": "#999999",
+    "Inteligência Artificial e Ciência de Dados": "#56B4E9",
+    "Computação e Tecnologia": "#0072B2",
+    "Educação e Licenciatura": "#009E73",
+    "Institucional, Cultura e Sociedade": "#D55E00",
+    "Inovação, Negócios e Carreira": "#E69F00",
 }
 
 def grafico_areas(df):

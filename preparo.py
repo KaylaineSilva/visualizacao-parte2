@@ -23,23 +23,24 @@ TIPOS = {
     "evento_externo": "Evento externo",
 }
 
+# Paleta Okabe-Ito (acessível para daltonismo)
 CORES_AREAS = {
-    "Matemática e Estatística": "#CDB4DB",
-    "Geral / Outros": "#B8BEC8",
-    "Inteligência Artificial e Ciência de Dados": "#A8DADC",
-    "Computação e Tecnologia": "#A9C5F5",
-    "Educação e Licenciatura": "#B9DDAA",
-    "Institucional, Cultura e Sociedade": "#FFCAD4",
-    "Inovação, Negócios e Carreira": "#FFE5B4",
+    "Matemática e Estatística": "#CC79A7",                   # Reddish Purple
+    "Geral / Outros": "#999999",                             # Gray
+    "Inteligência Artificial e Ciência de Dados": "#56B4E9", # Sky Blue
+    "Computação e Tecnologia": "#0072B2",                    # Blue
+    "Educação e Licenciatura": "#009E73",                    # Bluish Green
+    "Institucional, Cultura e Sociedade": "#D55E00",         # Vermilion
+    "Inovação, Negócios e Carreira": "#E69F00",              # Orange
 }
 
 CORES_ANOS = {
-    2021: "#FFCAD4",
-    2022: "#7F9CF5",
-    2023: "#E07A8B",
-    2024: "#E9C46A",
-    2025: "#4BD2D4",
-    2026: "#B388FF",
+    2021: "#E69F00",  # Orange
+    2022: "#56B4E9",  # Sky Blue
+    2023: "#009E73",  # Bluish Green
+    2024: "#F0E442",  # Yellow
+    2025: "#0072B2",  # Blue
+    2026: "#CC79A7",  # Reddish Purple
 }
 
 
